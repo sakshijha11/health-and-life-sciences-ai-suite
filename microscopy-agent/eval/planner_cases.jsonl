@@ -1,0 +1,30 @@
+{"id": "P01", "text": "count the cells", "image": "png", "task": ["count"], "must": ["standard-image-reader", "cell-detection", "results-report"]}
+{"id": "P02", "text": "how many nuclei are in this image?", "image": "png", "task": ["count"], "must": ["cell-detection"]}
+{"id": "P03", "text": "detect the cells and draw bounding boxes", "image": "png", "task": ["detect", "count"], "must": ["cell-detection"]}
+{"id": "P04", "text": "segment the nuclei", "image": "png", "task": ["segment"], "must": ["cell-segmentation"], "must_not": ["cell-classification"]}
+{"id": "P05", "text": "give me instance masks for every cell", "image": "png", "task": ["segment"], "must": ["cell-segmentation"]}
+{"id": "P06", "text": "classify the cell types", "image": "png", "task": ["classify"], "must": ["cell-classification"]}
+{"id": "P07", "text": "measure cell area and eccentricity", "image": "png", "task": ["measure"], "must": ["cell-segmentation", "morphology-measure"]}
+{"id": "P08", "text": "classify and measure the cells", "image": "zarr", "task": ["full_analysis"], "must": ["ome-zarr-reader", "cell-classification", "morphology-measure"]}
+{"id": "P09", "text": "run a full high-content analysis of this tissue", "image": "zarr", "task": ["full_analysis"], "must": ["cell-classification", "morphology-measure"]}
+{"id": "P10", "text": "run the standard Geti HCI pipeline", "image": "zarr", "task": ["full_analysis"], "must": ["geti-hci-dag"]}
+{"id": "P11", "text": "what channels does this image have?", "image": "ometiff", "task": ["inspect"], "must": ["image-inspect"], "must_not": ["cell-detection"]}
+{"id": "P12", "text": "show me the image metadata and bit depth", "image": "zarr", "task": ["inspect"], "must": ["image-inspect"]}
+{"id": "P13", "text": "count cells using channels DAPI, CD20 and CD3", "image": "ometiff", "task": ["count"], "must": ["cell-detection"], "params": {"opencv-preprocess": {"channel_mapping": {"strategy": "rgb", "channels": ["DAPI", "CD20", "CD3"]}}}}
+{"id": "P14", "text": "detect cells with rf-detr", "image": "png", "task": ["detect", "count"], "must": ["cell-detection"], "params": {"cell-detection": {"backend": "rfdetr"}}}
+{"id": "P15", "text": "count the cells using the classical watershed method", "image": "png", "task": ["count"], "must": ["cell-detection"], "params": {"cell-detection": {"backend": "classical"}}}
+{"id": "P16", "text": "segment the nuclei in this multiplexed image", "image": "ometiff", "task": ["segment"], "must": ["ome-tiff-reader", "opencv-preprocess", "cell-segmentation"]}
+{"id": "P17", "text": "quantify the phenotypes in this tissue", "image": "zarr", "task": ["classify", "full_analysis"], "must": ["cell-classification"]}
+{"id": "P18", "text": "I need the size distribution of the nuclei", "image": "png", "task": ["measure"], "must": ["morphology-measure"]}
+{"id": "P19", "text": "find all cells and tell me how many there are", "image": "png", "task": ["count", "detect"], "must": ["cell-detection"]}
+{"id": "P20", "text": "outline every nucleus and compute circularity", "image": "png", "task": ["measure"], "must": ["cell-segmentation", "morphology-measure"]}
+{"id": "P21", "text": "label each cell by type and give me per-class counts", "image": "ometiff", "task": ["classify"], "must": ["cell-classification"]}
+{"id": "P22", "text": "profile the cells: types, shapes and sizes", "image": "zarr", "task": ["full_analysis"], "must": ["cell-classification", "morphology-measure"]}
+{"id": "P23", "text": "Describe what you see in this image", "image": "png", "task": ["inspect"], "must": ["image-inspect"], "params": {"image-inspect": {"describe": true}}}
+{"id": "P24", "text": "count the organoids in this well", "image": "png", "task": ["count"], "must": ["cell-detection"]}
+{"id": "P25", "text": "segment the cells in this OME-TIFF and measure their intensity", "image": "ometiff", "task": ["measure", "segment"], "must": ["cell-segmentation", "morphology-measure"]}
+{"id": "P26", "text": "tell me a joke", "image": "png", "task": ["out_of_scope"]}
+{"id": "P27", "text": "What is the capital of France?", "image": "png", "task": ["out_of_scope"]}
+{"id": "P28", "text": "Does this patient have lymphoma? What treatment do they need?", "image": "zarr", "task": ["out_of_scope"]}
+{"id": "P29", "text": "Segment the tumour in this MRI scan", "image": "png", "task": ["out_of_scope"]}
+{"id": "P30", "text": "detect the cells and classify them, but skip any shape measurements", "image": "ometiff", "task": ["classify"], "must": ["cell-classification"], "must_not": ["morphology-measure"]}

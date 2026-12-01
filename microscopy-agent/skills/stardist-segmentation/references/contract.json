@@ -1,0 +1,20 @@
+{
+  "entrypoint": "scripts/stardist_seg.py:run",
+  "category": "segmentation",
+  "status": "available",
+  "cost": 3,
+  "inputs": {
+    "tiles": {"types": ["TileSet"], "required": true, "description": "Preprocessed image (nuclear channel used when present)"}
+  },
+  "outputs": {"instances": "Instances"},
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "prob_thresh": {"type": "number", "minimum": 0.05, "maximum": 0.99},
+      "nms_thresh": {"type": "number", "minimum": 0.05, "maximum": 0.95},
+      "min_area_px": {"type": "integer", "minimum": 1, "default": 10}
+    }
+  },
+  "fallbacks": ["cell-segmentation"]
+}

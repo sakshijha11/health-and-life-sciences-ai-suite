@@ -1,0 +1,19 @@
+{
+  "entrypoint": "scripts/measure.py:run",
+  "category": "measurement",
+  "status": "available",
+  "cost": 1,
+  "inputs": {
+    "tiles": {"types": ["TileSet"], "required": true, "description": "Preprocessed image (+ raw stack)"},
+    "instances": {"types": ["Instances"], "required": true, "description": "Segmented cells"}
+  },
+  "outputs": {"table": "MeasurementTable"},
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "channels": {"type": "array", "items": {"type": ["integer", "string"]}, "maxItems": 64}
+    }
+  },
+  "fallbacks": []
+}

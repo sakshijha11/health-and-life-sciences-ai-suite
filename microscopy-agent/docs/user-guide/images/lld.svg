@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1410" viewBox="0 0 1800 1410" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2b3a55"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c62828"/></marker>
+    <style>
+      .h1{font-size:28px;font-weight:700;fill:#0b2d5b}
+      .sub{font-size:15px;fill:#44546a}
+      .st{font-size:16px;font-weight:700;fill:#fff}
+      .st2{font-size:12px;fill:#fff}
+      .t{font-size:13.5px;font-weight:700;fill:#0b2d5b}
+      .s{font-size:11.8px;fill:#2f3b4c}
+      .m{font-size:11.5px;fill:#2f3b4c;font-family:Consolas, Menlo, monospace}
+      .chip{font-size:12.5px;font-weight:700;fill:#5d4300}
+      .k{font-size:11px;fill:#2f3b4c;font-family:Consolas, Menlo, monospace}
+      .kt{font-size:11px;fill:#8a5a00;font-weight:700}
+      .lbl{font-size:11.5px;fill:#c62828;font-style:italic}
+      .ln{stroke:#2b3a55;stroke-width:1.8;fill:none}
+      .loop{stroke:#c62828;stroke-width:1.8;fill:none;stroke-dasharray:6 4}
+    </style>
+  </defs>
+  <rect width="1800" height="1410" fill="#fff"/>
+  <text x="20" y="40" class="h1">Microscopy Agent — Low-Level Design (one request at code level)</text>
+  <text x="20" y="66" class="sub">Worked example: multiplex.ome.tif (6 ch, uint16) · "classify and measure the cells" · LLM mode · timings from one measured run</text>
+
+  <!-- ============ S1 Upload ============ -->
+  <rect x="20" y="95" width="1760" height="120" rx="12" fill="#f7faff" stroke="#b9d3f7"/>
+  <rect x="20" y="95" width="175" height="120" rx="12" fill="#1e6fd9"/>
+  <text x="34" y="135" class="st">① Upload</text><text x="34" y="157" class="st2">server.py · L0 guard</text><text x="34" y="175" class="st2">before any message</text>
+  <g fill="#e3effd" stroke="#1e6fd9">
+    <rect x="210" y="110" width="240" height="90" rx="10"/><rect x="472" y="110" width="240" height="90" rx="10"/><rect x="734" y="110" width="240" height="90" rx="10"/>
+    <rect x="996" y="110" width="240" height="90" rx="10"/><rect x="1258" y="110" width="240" height="90" rx="10"/><rect x="1520" y="110" width="240" height="90" rx="10"/>
+  </g>
+  <text x="222" y="134" class="t">POST /upload</text><text x="222" y="154" class="m">upload(sid, file)</text><text x="222" y="170" class="s">413 if Content-Length &gt; cap</text>
+  <text x="484" y="134" class="t">Name + path</text><text x="484" y="154" class="m">safe_filename()</text><text x="484" y="170" class="m">confine(uploads/&lt;sid&gt;/&lt;rand&gt;)</text>
+  <text x="746" y="134" class="t">Stream to disk</text><text x="746" y="154" class="s">1 MB chunks · running SHA-256</text><text x="746" y="170" class="s">hard size cap → 400 + audit</text>
+  <text x="1008" y="134" class="t">sniff_format()</text><text x="1008" y="154" class="s">magic bytes, not the extension</text><text x="1008" y="170" class="m">zip → safe_extract_zarr_zip</text>
+  <text x="1270" y="134" class="t">probe.probe()</text><text x="1270" y="154" class="s">header only (no pixels read)</text><text x="1270" y="170" class="s">512×512 · 6 ch · uint16 · names</text>
+  <text x="1532" y="134" class="t">Session state</text><text x="1532" y="154" class="m">state.image = {path, format,</text><text x="1532" y="170" class="m">  sha256, info}</text><text x="1532" y="186" class="s">audit: upload</text>
+  <g class="ln"><path d="M450 155 H470" marker-end="url(#a)"/><path d="M712 155 H732" marker-end="url(#a)"/><path d="M974 155 H994" marker-end="url(#a)"/><path d="M1236 155 H1256" marker-end="url(#a)"/><path d="M1498 155 H1518" marker-end="url(#a)"/></g>
+
+  <!-- ============ S2 Message ============ -->
+  <rect x="20" y="225" width="1760" height="120" rx="12" fill="#fffaf2" stroke="#f7cf98"/>
+  <rect x="20" y="225" width="175" height="120" rx="12" fill="#fb8c00"/>
+  <text x="34" y="265" class="st">② Message</text><text x="34" y="287" class="st2">SSE + ADK plugins</text><text x="34" y="305" class="st2">L1–L3 guardrails</text>
+  <g fill="#fff3e0" stroke="#fb8c00">
+    <rect x="210" y="240" width="240" height="90" rx="10"/><rect x="472" y="240" width="240" height="90" rx="10"/><rect x="734" y="240" width="240" height="90" rx="10"/>
+    <rect x="996" y="240" width="240" height="90" rx="10"/><rect x="1258" y="240" width="240" height="90" rx="10"/><rect x="1520" y="240" width="240" height="90" rx="10"/>
+  </g>
+  <text x="222" y="264" class="t">POST /messages</text><text x="222" y="284" class="m">post_message() →</text><text x="222" y="300" class="m">EventSourceResponse(_drive)</text>
+  <text x="484" y="264" class="t">_drive()</text><text x="484" y="284" class="s">per-session lock ("busy"),</text><text x="484" y="300" class="s">global run slots, clears _pending</text>
+  <text x="746" y="264" class="t">Runner.run_async()</text><text x="746" y="284" class="s">ADK App + SqliteSessionService</text><text x="746" y="300" class="s">event.output.type → SSE event</text>
+  <text x="1008" y="264" class="t">L1 text rules</text><text x="1008" y="284" class="s">NFKC, control / bidi chars, length</text><text x="1008" y="300" class="s">injection, shell / SQL, PHI redact</text>
+  <text x="1270" y="264" class="t">L2 safety + L3 scope</text><text x="1270" y="284" class="s">Qwen3Guard-Gen-0.6B: allow</text><text x="1270" y="300" class="s">scope judge: analysis (1.00)</text>
+  <text x="1532" y="264" class="t">Decision</text><text x="1532" y="284" class="s">allowed → orchestrate</text><text x="1532" y="300" class="s">blocked → refusal + scope help</text><text x="1532" y="316" class="s">audit: guardrail (hash, findings)</text>
+  <g class="ln"><path d="M450 285 H470" marker-end="url(#a)"/><path d="M712 285 H732" marker-end="url(#a)"/><path d="M974 285 H994" marker-end="url(#a)"/><path d="M1236 285 H1256" marker-end="url(#a)"/><path d="M1498 285 H1518" marker-end="url(#a)"/></g>
+
+  <!-- ============ S3 understand ============ -->
+  <rect x="20" y="355" width="1760" height="120" rx="12" fill="#faf8fe" stroke="#cdbfee"/>
+  <rect x="20" y="355" width="175" height="120" rx="12" fill="#5e35b1"/>
+  <text x="34" y="395" class="st">③ understand</text><text x="34" y="417" class="st2">workflow.py · intent</text><text x="34" y="435" class="st2">LLM + rule grounding</text>
+  <g fill="#ede7f6" stroke="#5e35b1">
+    <rect x="210" y="370" width="240" height="90" rx="10"/><rect x="472" y="370" width="240" height="90" rx="10"/><rect x="734" y="370" width="240" height="90" rx="10"/>
+    <rect x="996" y="370" width="240" height="90" rx="10"/><rect x="1258" y="370" width="240" height="90" rx="10"/><rect x="1520" y="370" width="240" height="90" rx="10"/>
+  </g>
+  <text x="222" y="394" class="t">rule_intent(text)</text><text x="222" y="414" class="s">keyword rules: task, flags,</text><text x="222" y="430" class="s">explicit channels / backend</text>
+  <text x="484" y="394" class="t">intent_agent</text><text x="484" y="414" class="s">Qwen3-8B via OVMS /v3 → JSON</text><text x="484" y="430" class="s">11.1 s · 443 → 97 tokens</text>
+  <text x="746" y="394" class="t">Grounding</text><text x="746" y="414" class="s">drop channel_mapping / backend</text><text x="746" y="430" class="s">the user did not actually state</text>
+  <text x="1008" y="394" class="t">Rules win where explicit</text><text x="1008" y="414" class="s">a named capability is never lost;</text><text x="1008" y="430" class="s">monolithic + skip flags from rules</text>
+  <text x="1270" y="394" class="t">IntentSpec</text><text x="1270" y="414" class="m">task=full_analysis</text><text x="1270" y="430" class="m">wants_measurements=true</text><text x="1270" y="446" class="m">monolithic=false conf=0.95</text>
+  <text x="1532" y="394" class="t">Early exits</text><text x="1532" y="414" class="s">out_of_scope → SCOPE_HELP</text><text x="1532" y="430" class="s">no image → "please upload"</text><text x="1532" y="446" class="s">audit: llm_call, intent</text>
+  <g class="ln"><path d="M450 415 H470" marker-end="url(#a)"/><path d="M712 415 H732" marker-end="url(#a)"/><path d="M974 415 H994" marker-end="url(#a)"/><path d="M1236 415 H1256" marker-end="url(#a)"/><path d="M1498 415 H1518" marker-end="url(#a)"/></g>
+
+  <!-- ============ S4 make_plan ============ -->
+  <rect x="20" y="485" width="1760" height="200" rx="12" fill="#fcf7fd" stroke="#dcb6e6"/>
+  <rect x="20" y="485" width="175" height="200" rx="12" fill="#8e24aa"/>
+  <text x="34" y="525" class="st">④ make_plan</text><text x="34" y="547" class="st2">planner.py · validator.py</text><text x="34" y="565" class="st2">memory → LLM ×3 → rules</text><text x="34" y="595" class="st2">"the LLM proposes,</text><text x="34" y="611" class="st2">code decides"</text>
+  <g fill="#f3e5f5" stroke="#8e24aa">
+    <rect x="210" y="500" width="240" height="90" rx="10"/><rect x="472" y="500" width="240" height="90" rx="10"/><rect x="734" y="500" width="240" height="90" rx="10"/>
+    <rect x="996" y="500" width="240" height="90" rx="10"/><rect x="1258" y="500" width="240" height="90" rx="10"/><rect x="1520" y="500" width="240" height="90" rx="10"/>
+  </g>
+  <text x="222" y="524" class="t">Saved workflow?</text><text x="222" y="544" class="s">"run workflow X" → MEMORY.load</text><text x="222" y="560" class="s">always re-validated (finalise)</text>
+  <text x="484" y="524" class="t">MEMORY.recall()</text><text x="484" y="544" class="s">signature task|format|flags</text><text x="484" y="560" class="s">hit → no LLM call at all</text>
+  <text x="746" y="524" class="t">planner_agent (attempt ≤ 3)</text><text x="746" y="544" class="s">SkillToolset: read-only load_skill</text><text x="746" y="560" class="s">+ must-list from _TASK_NEEDS</text><text x="746" y="576" class="s">16.4 s, then 47.7 s</text>
+  <text x="1008" y="524" class="t">finalise()</text><text x="1008" y="544" class="s">strip LLM numbers, backends,</text><text x="1008" y="560" class="s">defaults; channel_mapping →</text><text x="1008" y="576" class="s">HITL suggestion (dropped here)</text>
+  <text x="1270" y="524" class="t">repair() + validate()</text><text x="1270" y="544" class="s">satisfy(): wire ports by type</text><text x="1270" y="560" class="s">param schema, formats, cycles,</text><text x="1270" y="576" class="s">node limits, Report output</text>
+  <text x="1532" y="524" class="t">intent_errors()</text><text x="1532" y="544" class="s">plan must deliver the ask;</text><text x="1532" y="560" class="s">no unasked StarDist</text><text x="1532" y="576" class="s">pass → PipelinePlan, audit plan</text>
+  <g class="ln"><path d="M450 545 H470" marker-end="url(#a)"/><path d="M712 545 H732" marker-end="url(#a)"/><path d="M974 545 H994" marker-end="url(#a)"/><path d="M1236 545 H1256" marker-end="url(#a)"/><path d="M1498 545 H1518" marker-end="url(#a)"/></g>
+  <!-- feedback loop -->
+  <path d="M1640 590 V630 H854 V592" class="loop" marker-end="url(#ar)"/>
+  <text x="880" y="624" class="lbl">errors fed back → next attempt · attempt 1: "needs a step producing ClassifiedInstances … MeasurementTable" · attempt 2: OK</text>
+  <rect x="210" y="608" width="500" height="64" rx="10" fill="#fff" stroke="#8e24aa" stroke-dasharray="6 4"/>
+  <text x="222" y="630" class="t">compose() rule fallback</text>
+  <text x="222" y="648" class="s">rules mode, or 3 failed LLM attempts: GOALS[task] + backward chaining</text>
+  <text x="222" y="664" class="s">result: reader → preprocess → detect → segment → classify → measure → report</text>
+  <text x="880" y="664" class="s">This run's plan (7 nodes, linear: measure reads classification.classified, a subtype of Instances):</text>
+  <text x="880" y="680" class="s" font-weight="600">ome-tiff-reader → opencv-preprocess → cell-detection → cell-segmentation → cell-classification → morphology-measure → results-report</text>
+
+  <!-- ============ S5 HITL ============ -->
+  <rect x="20" y="695" width="1760" height="120" rx="12" fill="#f5fbfa" stroke="#a5d6cf"/>
+  <rect x="20" y="695" width="175" height="120" rx="12" fill="#00897b"/>
+  <text x="34" y="735" class="st">⑤ HITL</text><text x="34" y="757" class="st2">ADK RequestInput</text><text x="34" y="775" class="st2">durable interrupt + replay</text>
+  <g fill="#e0f2f1" stroke="#00897b">
+    <rect x="210" y="710" width="240" height="90" rx="10"/><rect x="472" y="710" width="240" height="90" rx="10"/><rect x="734" y="710" width="240" height="90" rx="10"/>
+    <rect x="996" y="710" width="240" height="90" rx="10"/><rect x="1258" y="710" width="240" height="90" rx="10"/><rect x="1520" y="710" width="240" height="90" rx="10"/>
+  </g>
+  <text x="222" y="734" class="t">ask_user (channels)</text><text x="222" y="754" class="s">&gt;3 channels and no mapping →</text><text x="222" y="770" class="m">channels-&lt;plan_id&gt;</text><text x="222" y="786" class="s">run_end 75.4 s (paused)</text>
+  <text x="484" y="734" class="t">SSE input_request</text><text x="484" y="754" class="m">_pending[sid] = {id, payload}</text><text x="484" y="770" class="s">UI card: suggestion DAPI +</text><text x="484" y="786" class="s">markers (nuclear stain required)</text>
+  <text x="746" y="734" class="t">POST /resume</text><text x="746" y="754" class="s">id must match _pending (else 409)</text><text x="746" y="770" class="s">≤ 10 KB · FunctionResponse</text><text x="746" y="786" class="s">audit: hitl_response (no guard)</text>
+  <text x="1008" y="734" class="t">Replay</text><text x="1008" y="754" class="s">orchestrate reruns; understand +</text><text x="1008" y="770" class="s">make_plan outputs reused:</text><text x="1008" y="786" class="s">0 LLM calls, 0.017 s</text>
+  <text x="1270" y="734" class="t">check_mapping()</text><text x="1270" y="754" class="s">strategy rgb / grayscale / auto,</text><text x="1270" y="770" class="s">1–3 known channels →</text><text x="1270" y="786" class="m">preprocess.channel_mapping</text>
+  <text x="1532" y="734" class="t">ask_user (approval)</text><text x="1532" y="754" class="m">approve-&lt;plan_id&gt;</text><text x="1532" y="770" class="s">payload: plan graph</text><text x="1532" y="786" class="s">only approved is True runs</text>
+  <g class="ln"><path d="M450 755 H470" marker-end="url(#a)"/><path d="M712 755 H732" marker-end="url(#a)"/><path d="M974 755 H994" marker-end="url(#a)"/><path d="M1236 755 H1256" marker-end="url(#a)"/><path d="M1498 755 H1518" marker-end="url(#a)"/></g>
+
+  <!-- ============ S6 Execute ============ -->
+  <rect x="20" y="825" width="1760" height="240" rx="12" fill="#fffdf4" stroke="#efd88a"/>
+  <rect x="20" y="825" width="175" height="240" rx="12" fill="#c79100"/>
+  <text x="34" y="865" class="st">⑥ Execute</text><text x="34" y="887" class="st2">executor.py · skills/</text><text x="34" y="905" class="st2">one run</text><text x="34" y="923" class="st2">pipeline 3.86 s</text>
+  <text x="34" y="980" class="st2">typed port chain</text><text x="34" y="996" class="st2">(only summary() goes</text><text x="34" y="1012" class="st2">into events; arrays</text><text x="34" y="1028" class="st2">stay in the store)</text>
+  <g fill="#fff8e1" stroke="#e0a800">
+    <rect x="210" y="840" width="240" height="90" rx="10"/><rect x="472" y="840" width="240" height="90" rx="10"/><rect x="734" y="840" width="240" height="90" rx="10"/>
+    <rect x="996" y="840" width="240" height="90" rx="10"/><rect x="1258" y="840" width="240" height="90" rx="10"/><rect x="1520" y="840" width="240" height="90" rx="10"/>
+  </g>
+  <text x="222" y="864" class="t">start_run → new_run()</text><text x="222" y="884" class="s">validate_or_raise() again</text><text x="222" y="900" class="m">run_id, var/runs/&lt;run_id&gt;/</text><text x="222" y="916" class="s">audit: pipeline_start</text>
+  <text x="484" y="864" class="t">levels(plan)</text><text x="484" y="884" class="s">topological depth → levels;</text><text x="484" y="900" class="s">one level = parallel nodes</text>
+  <text x="746" y="864" class="t">step node × N</text><text x="746" y="884" class="m">asyncio.gather(level)</text><text x="746" y="900" class="m">to_thread(execute_step)</text>
+  <text x="1008" y="864" class="t">Candidates</text><text x="1008" y="884" class="s">planned params → backend auto</text><text x="1008" y="900" class="s">→ contract fallback skill</text>
+  <text x="1270" y="864" class="t">Run + checks</text><text x="1270" y="884" class="m">run(inputs, params, ctx)</text><text x="1270" y="900" class="s">1 retry on SkillError, outputs</text><text x="1270" y="916" class="s">mapped by type, tile cap</text>
+  <text x="1532" y="864" class="t">Record</text><text x="1532" y="884" class="m">artifacts["node.port"]</text><text x="1532" y="900" class="s">duration, CPU %, notes</text><text x="1532" y="916" class="s">→ SSE step + audit step</text>
+  <g class="ln"><path d="M450 885 H470" marker-end="url(#a)"/><path d="M712 885 H732" marker-end="url(#a)"/><path d="M974 885 H994" marker-end="url(#a)"/><path d="M1236 885 H1256" marker-end="url(#a)"/><path d="M1498 885 H1518" marker-end="url(#a)"/></g>
+  <!-- port chips -->
+  <g fill="#ffe9a8" stroke="#c79100">
+    <rect x="210" y="952" width="150" height="36" rx="18"/><rect x="410" y="952" width="150" height="36" rx="18"/><rect x="610" y="952" width="150" height="36" rx="18"/><rect x="810" y="952" width="150" height="36" rx="18"/>
+    <rect x="1010" y="952" width="150" height="36" rx="18"/><rect x="1210" y="952" width="150" height="36" rx="18"/><rect x="1410" y="952" width="150" height="36" rx="18"/><rect x="1610" y="952" width="150" height="36" rx="18"/>
+  </g>
+  <g text-anchor="middle">
+    <text x="285" y="975" class="chip">ImageRef</text><text x="485" y="975" class="chip">ImageStack</text><text x="685" y="975" class="chip">TileSet</text><text x="885" y="975" class="chip">Detections</text>
+    <text x="1085" y="975" class="chip">Instances</text><text x="1285" y="975" class="chip" font-size="11.5">ClassifiedInstances</text><text x="1485" y="975" class="chip" font-size="11.5">MeasurementTable</text><text x="1685" y="975" class="chip">Report</text>
+  </g>
+  <g class="ln"><path d="M360 970 H408" marker-end="url(#a)"/><path d="M560 970 H608" marker-end="url(#a)"/><path d="M760 970 H808" marker-end="url(#a)"/><path d="M960 970 H1008" marker-end="url(#a)"/><path d="M1160 970 H1208" marker-end="url(#a)"/><path d="M1360 970 H1408" marker-end="url(#a)"/><path d="M1560 970 H1608" marker-end="url(#a)"/></g>
+  <g text-anchor="middle">
+    <text x="385" y="1008" class="k">ome-tiff-reader</text><text x="385" y="1023" class="kt">0.003 s · lazy</text>
+    <text x="585" y="1008" class="k">opencv-preprocess</text><text x="585" y="1023" class="kt">0.031 s · 8-bit view</text><text x="585" y="1037" class="kt">raw 16-bit kept</text>
+    <text x="785" y="1008" class="k">cell-detection</text><text x="785" y="1023" class="kt">0.229 s · backend auto</text>
+    <text x="985" y="1008" class="k">cell-segmentation</text><text x="985" y="1023" class="kt">0.026 s · RLE masks</text>
+    <text x="1185" y="1008" class="k">cell-classification</text><text x="1185" y="1023" class="kt">0.011 s · markers</text><text x="1185" y="1037" class="kt">Otsu per marker</text>
+    <text x="1385" y="1008" class="k">morphology-measure</text><text x="1385" y="1023" class="kt">0.059 s · raw intensity</text>
+    <text x="1585" y="1008" class="k">results-report</text><text x="1585" y="1023" class="kt">3.39 s · incl. VLM</text><text x="1585" y="1037" class="kt">"is it microscopy?"</text>
+  </g>
+  <text x="210" y="1056" class="s">Result: 90 objects · 18 per phenotype (Cytotoxic T, T, B, Macrophage, Marker-negative) · Ki-67 attribute "proliferating" = 29 · files: overlay.png, measurements.csv, COCO json, geti_dataset.zip</text>
+
+  <!-- ============ S7 Finish ============ -->
+  <rect x="20" y="1075" width="1760" height="120" rx="12" fill="#f6fbf6" stroke="#b5dcb7"/>
+  <rect x="20" y="1075" width="175" height="120" rx="12" fill="#43a047"/>
+  <text x="34" y="1115" class="st">⑦ Finish</text><text x="34" y="1137" class="st2">narrate + UI</text><text x="34" y="1155" class="st2">invocation 19.4 s</text>
+  <g fill="#e8f5e9" stroke="#43a047">
+    <rect x="210" y="1090" width="240" height="90" rx="10"/><rect x="472" y="1090" width="240" height="90" rx="10"/><rect x="734" y="1090" width="240" height="90" rx="10"/>
+    <rect x="996" y="1090" width="240" height="90" rx="10"/><rect x="1258" y="1090" width="240" height="90" rx="10"/><rect x="1520" y="1090" width="240" height="90" rx="10"/>
+  </g>
+  <text x="222" y="1114" class="t">finish_run()</text><text x="222" y="1134" class="s">summary, files, deliverables</text><text x="222" y="1150" class="m">MEMORY.remember(intent, fmt)</text><text x="222" y="1166" class="s">audit: pipeline_end</text>
+  <text x="484" y="1114" class="t">narrate()</text><text x="484" y="1134" class="s">reporter_agent 15.4 s (or template)</text><text x="484" y="1150" class="s">sees the run summary only,</text><text x="484" y="1166" class="s">never pixels</text>
+  <text x="746" y="1114" class="t">Exact numbers + checks</text><text x="746" y="1134" class="m">+ measured_lines(summary)</text><text x="746" y="1150" class="m">+ quality_lines(summary)</text><text x="746" y="1166" class="s">+ "Research use only"</text>
+  <text x="1008" y="1114" class="t">SSE final</text><text x="1008" y="1134" class="m">{status, run_id, files,</text><text x="1008" y="1150" class="m"> deliverables} + message</text><text x="1008" y="1166" class="s">state: last_plan, last_run_id</text>
+  <text x="1270" y="1114" class="t">UI Results</text><text x="1270" y="1134" class="s">KPI cards, overlay by class,</text><text x="1270" y="1150" class="s">plan graph, Pipeline Performance</text>
+  <text x="1532" y="1114" class="t">Downloads</text><text x="1532" y="1134" class="m">GET /runs/&lt;id&gt;/files/…</text><text x="1532" y="1150" class="s">run must be in this session's</text><text x="1532" y="1166" class="s">audit; path confined; type list</text>
+  <g class="ln"><path d="M450 1135 H470" marker-end="url(#a)"/><path d="M712 1135 H732" marker-end="url(#a)"/><path d="M974 1135 H994" marker-end="url(#a)"/><path d="M1236 1135 H1256" marker-end="url(#a)"/><path d="M1498 1135 H1518" marker-end="url(#a)"/></g>
+
+  <!-- stage connectors -->
+  <g class="ln"><path d="M107 215 V223" marker-end="url(#a)"/><path d="M107 345 V353" marker-end="url(#a)"/><path d="M107 475 V483" marker-end="url(#a)"/><path d="M107 685 V693" marker-end="url(#a)"/><path d="M107 815 V823" marker-end="url(#a)"/><path d="M107 1065 V1073" marker-end="url(#a)"/></g>
+
+  <!-- ============ bottom reference ============ -->
+  <rect x="20" y="1210" width="560" height="185" rx="12" fill="#fff8e1" stroke="#e0a800"/>
+  <text x="36" y="1236" class="t">Skill package · skills/&lt;name&gt;/</text>
+  <text x="36" y="1260" class="m">SKILL.md</text><text x="200" y="1260" class="s">what the planner reads (load_skill)</text>
+  <text x="36" y="1282" class="m">references/contract.json</text><text x="220" y="1282" class="s">ports, params_schema,</text>
+  <text x="220" y="1298" class="s">accepts_formats, fallbacks</text>
+  <text x="36" y="1320" class="m">scripts/&lt;x&gt;.py</text><text x="200" y="1320" class="m">run(inputs, params, ctx) → {port: artifact}</text>
+  <text x="36" y="1342" class="m">models.yaml</text><text x="200" y="1342" class="s">backend auto → Geti IR | interim | classical</text>
+  <text x="36" y="1372" class="s">SkillRegistry loads the folders at start → catalogue, validator, ToolPolicy allow-list</text>
+
+  <rect x="600" y="1210" width="560" height="185" rx="12" fill="#eef1f5" stroke="#8a94a6"/>
+  <text x="616" y="1236" class="t">Audit JSONL · var/audit/&lt;sid&gt;.jsonl (records of this run)</text>
+  <text x="616" y="1260" class="m">upload → guardrail → run_start → llm_call(intent_agent)</text>
+  <text x="616" y="1280" class="m">→ intent → llm_call(planner_agent) ×2 → plan(attempts)</text>
+  <text x="616" y="1300" class="m">→ run_end → hitl_response ×2 → pipeline_start</text>
+  <text x="616" y="1320" class="m">→ step ×7 → pipeline_end → llm_call(reporter_agent)</text>
+  <text x="616" y="1340" class="m">→ run_end</text>
+  <text x="616" y="1372" class="s">prompt text is never stored, only sha256 + length · feeds /api/metrics/app</text>
+
+  <rect x="1180" y="1210" width="600" height="185" rx="12" fill="#fdecec" stroke="#c62828"/>
+  <text x="1196" y="1236" class="t">Time budget of this run (≈ 94 s compute)</text>
+  <text x="1196" y="1262" class="s">intent_agent 11.1 s · planner_agent 16.4 s + 47.7 s · reporter_agent 15.4 s</text>
+  <text x="1196" y="1284" class="s">pipeline 3.86 s, of which results-report 3.39 s (VLM check)</text>
+  <text x="1196" y="1306" class="s">cell analysis itself (detect → measure) &lt; 0.4 s</text>
+  <text x="1196" y="1336" class="t">≈ 85 % is LLM time on the iGPU</text>
+  <text x="1196" y="1360" class="s">memory hit or rules mode removes the planner time completely;</text>
+  <text x="1196" y="1378" class="s">human think-time at the two HITL prompts is not counted</text>
+</svg>

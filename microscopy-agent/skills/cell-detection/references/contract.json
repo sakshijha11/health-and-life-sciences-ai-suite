@@ -1,0 +1,24 @@
+{
+  "entrypoint": "scripts/detect.py:run",
+  "category": "detection",
+  "status": "available",
+  "cost": 2,
+  "inputs": {
+    "tiles": {"types": ["TileSet"], "required": true, "description": "Preprocessed RGB tiles"}
+  },
+  "outputs": {"detections": "Detections"},
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "backend": {"type": "string", "enum": ["auto", "geti", "rfdetr", "classical"], "default": "auto"},
+      "threshold": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.5},
+      "min_area_px": {"type": "integer", "minimum": 1, "default": 30},
+      "max_area_px": {"type": "integer", "minimum": 1, "default": 50000},
+      "min_distance_px": {"type": "integer", "minimum": 1, "maximum": 100, "default": 5},
+      "merge_neck_ratio": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.95, "description": "merge watershed regions whose neck >= ratio x the thinner region's half-width (keeps elongated cells whole); 0 = never merge"},
+      "nms_iou": {"type": "number", "minimum": 0.05, "maximum": 0.95, "default": 0.5}
+    }
+  },
+  "fallbacks": []
+}

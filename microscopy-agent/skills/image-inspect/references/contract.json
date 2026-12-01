@@ -1,0 +1,19 @@
+{
+  "entrypoint": "scripts/inspect_image.py:run",
+  "category": "inspection",
+  "status": "available",
+  "cost": 1,
+  "inputs": {
+    "stack": {"types": ["ImageStack"], "required": true, "description": "Loaded image"}
+  },
+  "outputs": {"inspection": "InspectionReport"},
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "describe": {"type": "boolean", "default": false},
+      "max_channels": {"type": "integer", "minimum": 1, "maximum": 256, "default": 64}
+    }
+  },
+  "fallbacks": []
+}

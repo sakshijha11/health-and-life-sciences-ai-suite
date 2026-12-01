@@ -1,0 +1,37 @@
+{
+  "entrypoint": "scripts/preprocess.py:run",
+  "category": "preprocess",
+  "status": "available",
+  "cost": 1,
+  "inputs": {
+    "stack": {"types": ["ImageStack"], "required": true, "description": "Native-bit-depth plane stack"}
+  },
+  "outputs": {"tiles": "TileSet"},
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "channel_mapping": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "strategy": {"type": "string", "enum": ["auto", "rgb", "groups", "grayscale", "mean"], "default": "auto"},
+          "channels": {"type": "array", "items": {"type": ["integer", "string"]}, "minItems": 1, "maxItems": 3},
+          "groups": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {"type": "array", "items": {"type": ["integer", "string"]}, "minItems": 1, "maxItems": 64}
+          }
+        }
+      },
+      "lo_pct": {"type": "number", "minimum": 0, "maximum": 50, "default": 1.0},
+      "hi_pct": {"type": "number", "minimum": 50, "maximum": 100, "default": 99.0},
+      "clahe": {"type": "boolean", "default": false},
+      "denoise_sigma": {"type": "number", "minimum": 0, "maximum": 10, "default": 0},
+      "tile_size": {"type": "integer", "minimum": 0, "maximum": 8192, "default": 640},
+      "overlap": {"type": "integer", "minimum": 0, "maximum": 512, "default": 64}
+    }
+  },
+  "fallbacks": []
+}

@@ -1,0 +1,13 @@
+{
+  "entrypoint": "scripts/reader.py:run",
+  "category": "reader",
+  "status": "available",
+  "accepts_formats": ["png", "jpeg"],
+  "cost": 1,
+  "inputs": {
+    "image": {"types": ["ImageRef"], "required": true, "description": "Uploaded PNG/JPEG image"}
+  },
+  "outputs": {"stack": "ImageStack"},
+  "params": {"type": "object", "additionalProperties": false, "properties": {}},
+  "fallbacks": []
+}

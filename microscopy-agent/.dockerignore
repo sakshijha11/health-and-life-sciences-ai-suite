@@ -1,0 +1,13 @@
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+var
+ui/node_modules
+ui/dist
+eval/results
+benchmark/results
+docs
+tests
+tools
+deploy/ovms_models

@@ -12,6 +12,7 @@ For full setup, usage, and contribution guide, see:
 - [**NICU Warmer Documentation**](./NICU-Warmer/README.md).
 - [**Surgical Instrument Documentation**](./surgical-instrument/README.md).
 - [**Ultrasound Ovarian Segmentation Documentation**](./ultrasound-ovarian-segmentation/README.md).
+- [**Microscopy Agent Documentation**](./microscopy-agent/README.md).
 
 ## Disclaimers
 

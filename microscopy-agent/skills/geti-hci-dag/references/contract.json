@@ -1,0 +1,21 @@
+{
+  "entrypoint": "scripts/hci_dag.py:run",
+  "category": "composite",
+  "status": "available",
+  "cost": 5,
+  "inputs": {
+    "image": {"types": ["ImageRef"], "required": true, "description": "Uploaded image (any supported format)"}
+  },
+  "outputs": {"report": "Report"},
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "channel_mapping": {"type": "object"},
+      "tile_size": {"type": "integer", "minimum": 0, "maximum": 8192, "default": 640},
+      "detection_backend": {"type": "string", "enum": ["auto", "geti", "rfdetr", "classical"], "default": "auto"},
+      "measure": {"type": "boolean", "default": true}
+    }
+  },
+  "fallbacks": []
+}

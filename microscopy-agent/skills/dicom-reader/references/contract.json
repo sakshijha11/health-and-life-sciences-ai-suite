@@ -1,0 +1,19 @@
+{
+  "entrypoint": "scripts/reader.py:run",
+  "category": "reader",
+  "status": "available",
+  "accepts_formats": ["dicom"],
+  "cost": 1,
+  "inputs": {
+    "image": {"types": ["ImageRef"], "required": true, "description": "Uploaded DICOM microscopy file"}
+  },
+  "outputs": {"stack": "ImageStack"},
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "max_side": {"type": "integer", "minimum": 64, "maximum": 16384, "default": 4096}
+    }
+  },
+  "fallbacks": []
+}

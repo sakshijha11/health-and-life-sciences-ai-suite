@@ -1,0 +1,22 @@
+{
+  "entrypoint": "scripts/report.py:run",
+  "category": "report",
+  "status": "available",
+  "cost": 1,
+  "inputs": {
+    "tiles": {"types": ["TileSet"], "required": true, "description": "Preprocessed image for the overlay"},
+    "objects": {"types": ["Detections"], "required": true, "description": "Detections, instances or classified instances"},
+    "measurements": {"types": ["MeasurementTable"], "required": false, "description": "Optional morphology table"}
+  },
+  "outputs": {"report": "Report"},
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "overlay_max_side": {"type": "integer", "minimum": 256, "maximum": 8192, "default": 2048},
+      "draw_masks": {"type": "boolean", "default": true},
+      "geti_export": {"type": "boolean", "default": true}
+    }
+  },
+  "fallbacks": []
+}

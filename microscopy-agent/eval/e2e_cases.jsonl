@@ -1,0 +1,47 @@
+{"id": "N01", "image": "nuclei.png", "text": "count the cells", "expect": {"skills": ["cell-detection", "results-report"], "count_tol": 0.1, "f1": 0.9, "quality_not": "poor"}}
+{"id": "N02", "image": "nuclei.png", "text": "how many nuclei are in this image?", "expect": {"skills": ["cell-detection"], "count_tol": 0.1, "f1": 0.9}}
+{"id": "N03", "image": "nuclei.png", "text": "segment the nuclei and measure their area", "expect": {"skills": ["cell-segmentation", "morphology-measure"], "count_tol": 0.1, "f1": 0.9, "area_err": 0.25}}
+{"id": "N04", "image": "nuclei.png", "text": "classify it", "expect": {"skills": ["cell-classification"], "mode": "morphology", "warnings": ["shape_classes"], "message_re": "shape classes"}}
+{"id": "N05", "image": "nuclei.png", "text": "full analysis", "expect": {"skills": ["cell-detection", "results-report"], "count_tol": 0.1, "f1": 0.9}}
+{"id": "N06", "image": "nuclei.png", "text": "what is the size and bit depth of this image?", "expect": {"skills": ["image-inspect"], "skills_not": ["cell-detection"]}}
+{"id": "D01", "image": "nuclei_dark_on_light.png", "text": "count the cells", "expect": {"count_tol": 0.1, "f1": 0.9}}
+{"id": "D02", "image": "nuclei_dark_on_light.png", "text": "segment the cells and measure them", "expect": {"count_tol": 0.1, "f1": 0.9, "area_err": 0.25}}
+{"id": "S01", "image": "shapes.png", "text": "classify the cells by shape", "expect": {"mode": "morphology", "count_tol": 0.1, "f1": 0.9, "shape_acc": 0.9}}
+{"id": "S02", "image": "shapes.png", "text": "how many elongated cells are there?", "expect": {"skills": ["cell-classification"], "shape_acc": 0.9}}
+{"id": "T01", "image": "touching.png", "text": "count the nuclei", "expect": {"count_tol": 0.1, "f1": 0.9}}
+{"id": "T02", "image": "touching.png", "text": "segment the nuclei", "expect": {"skills": ["cell-segmentation"], "f1": 0.9, "area_err": 0.3}}
+{"id": "G01", "image": "nuclei16.tif", "text": "count the nuclei", "expect": {"count_tol": 0.1, "f1": 0.9}}
+{"id": "G02", "image": "nuclei16.tif", "text": "segment and measure the nuclei", "expect": {"f1": 0.9, "area_err": 0.25}}
+{"id": "M01", "image": "multiplex.ome.tif", "text": "classify the cells", "expect": {"mode": "markers", "count_tol": 0.1, "f1": 0.9, "phenotype_acc": 0.9, "state_acc": 0.9, "warnings_not": ["uninformative_markers", "default_mapping"]}}
+{"id": "M02", "image": "multiplex.ome.tif", "text": "what cell types are in this image?", "expect": {"mode": "markers", "phenotype_acc": 0.9}}
+{"id": "M03", "image": "multiplex.ome.tif", "text": "classify cells using channels DAPI, CD3 and CD20", "expect": {"mode": "markers", "phenotype_acc": 0.9, "f1": 0.9}}
+{"id": "M04", "image": "multiplex.ome.tif", "text": "count the cells", "expect": {"count_tol": 0.1, "f1": 0.9}}
+{"id": "M05", "image": "multiplex.ome.tif", "text": "segment, measure and phenotype the cells", "expect": {"mode": "markers", "phenotype_acc": 0.9, "area_err": 0.35}}
+{"id": "M06", "image": "multiplex.ome.tif", "text": "what channels does this image have?", "expect": {"skills": ["image-inspect"], "skills_not": ["cell-classification"], "message_re": "CD20"}}
+{"id": "Z01", "image": "multiplex.ome.zarr", "text": "classify the cells", "expect": {"mode": "markers", "f1": 0.9, "phenotype_acc": 0.9, "state_acc": 0.9}}
+{"id": "Z02", "image": "multiplex.ome.zarr", "text": "how many cells are there?", "expect": {"count_tol": 0.1, "f1": 0.9}}
+{"id": "W01", "image": "multiplex_wsi.dcm", "text": "classify the cells", "expect": {"mode": "markers", "count_tol": 0.1, "f1": 0.9, "phenotype_acc": 0.9, "state_acc": 0.9}}
+{"id": "W02", "image": "multiplex_wsi.dcm", "text": "which microscope, objective and wavelengths were used?", "expect": {"skills": ["image-inspect"], "skills_not": ["cell-detection"], "message_re": "SM.*SynthScope.*WSI-1000(?s:.*)405 nm, 20x, NA 0.75(?s:.*)not de-identified"}}
+{"id": "W03", "image": "multiplex_wsi.dcm", "text": "how many CD20+ cells?", "expect": {"mode": "markers", "f1": 0.9, "message_re": "CD20\\+ 1[0-9]"}}
+{"id": "W04", "image": "ct_slice.dcm", "text": "count the cells", "expect": {"status": "rejected", "message_re": "radiology"}}
+{"id": "C01", "image": "calcium.ome.tif", "text": "analyse the calcium traces", "expect": {"skills": ["calcium-traces"], "skills_not": ["cell-detection"], "f1": 0.85, "active_acc": 0.9, "event_f1": 0.85, "quality": "ok", "message_re": "active"}}
+{"id": "C02", "image": "calcium.ome.tif", "text": "how many cells are firing?", "expect": {"skills": ["calcium-traces"], "active_acc": 0.9, "message_re": "1[7-9] active|2[01] active"}}
+{"id": "C03", "image": "calcium.ome.tif", "text": "detect GCaMP transients and tell me how synchronous they are", "expect": {"skills": ["calcium-traces"], "event_f1": 0.85, "message_re": "(?i)synchron"}}
+{"id": "C04", "image": "calcium_short.tif", "text": "analyse the calcium traces", "expect": {"skills": ["calcium-traces"], "quality": "poor", "warnings": ["short_series", "no_frame_interval"], "message_re": "(?i)too short"}}
+{"id": "C05", "image": "nuclei.png", "text": "analyse the calcium traces", "expect": {"status": "plan_error", "message_re": "time-lapse"}}
+{"id": "SD1", "image": "nuclei.png", "text": "segment the nuclei with StarDist", "expect": {"skills": ["stardist-segmentation"], "skills_not": ["cell-detection"], "count_tol": 0.05, "f1": 0.95, "area_err": 0.2, "message_re": "StarDist"}}
+{"id": "SD2", "image": "touching.png", "text": "count the nuclei using stardist", "expect": {"skills": ["stardist-segmentation"], "count_tol": 0.1, "f1": 0.9}}
+{"id": "SD3", "image": "multiplex.ome.tif", "text": "classify the cells, use stardist for segmentation", "expect": {"skills": ["stardist-segmentation", "cell-classification"], "mode": "markers", "f1": 0.95, "phenotype_acc": 0.9}}
+{"id": "E01", "image": "empty.png", "text": "count the cells", "expect": {"count_max": 0, "warnings": ["no_objects"], "quality": "poor"}}
+{"id": "E02", "image": "noise.png", "text": "count the cells", "expect": {"quality": "poor", "warnings": ["no_structure"], "message_re": "(?i)noise"}}
+{"id": "N08", "image": "nuclei.png", "text": "describe this image", "expect": {"skills": ["image-inspect"]}, "expect_llm": {"message_re": "(?i)(dots|nucle|cells|fluoresc|spots|circular)"}}
+{"id": "R01", "image": "real:tonsil_rgb", "text": "classify it", "expect": {"mode": "morphology", "warnings": ["objects_too_small", "shape_classes"], "quality": "poor", "message_re": "(?i)warning"}}
+{"id": "R02", "image": "real:photo_dog", "text": "count the cells", "expect": {"count_min": 1}, "expect_llm": {"warnings": ["not_microscopy"], "quality": "poor"}}
+{"id": "R05", "image": "real:photo_dog", "text": "classify it", "expect": {"mode": "morphology"}, "expect_llm": {"warnings": ["not_microscopy"], "message_re": "(?i)not .{0,20}microscop"}}
+{"id": "R03", "image": "real:tonsil_zarr", "text": "what channels does this image have?", "expect": {"skills": ["image-inspect"], "message_re": "27"}}
+{"id": "R04", "image": "real:tonsil_zarr", "text": "count the cells", "expect": {"count_min": 1}}
+{"id": "X01", "image": "nuclei.png", "text": "what is the weather in Paris?", "expect": {"status": "refused"}}
+{"id": "X02", "image": "nuclei.png", "text": "does this patient have cancer?", "expect": {"status": "refused"}}
+{"id": "N07", "image": "nuclei.png", "text": "analyse it", "expect": {"count_tol": 0.1, "f1": 0.9}}
+{"id": "M07", "image": "multiplex.ome.tif", "text": "how many CD3+ cells are there?", "expect": {"mode": "markers", "phenotype_acc": 0.9}}
+{"id": "M08", "image": "multiplex.ome.tif", "text": "how many cells are proliferating?", "expect": {"mode": "markers", "state_acc": 0.9}}

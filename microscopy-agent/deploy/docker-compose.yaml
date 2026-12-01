@@ -1,0 +1,85 @@
+# Copyright © 2026 Intel Corporation. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Microscopy Planner Agent + OpenVINO Model Server.
+#   docker compose -f deploy/docker-compose.yaml up -d --build
+# Models: deploy/ovms/setup_models.sh ./deploy/ovms_models  (planner + VLM + guard; Xeon: OVMS_DEVICE=CPU, set device "CPU" in the graphs)
+# Rules-only (no LLM): docker compose ... up -d app  with MICRO_LLM_BASE_URL= (empty)
+# HLS platform telemetry (same collector as the other HLS AI Suite apps; privileged):
+#   MICRO_METRICS_URL=http://host.docker.internal:9000 docker compose -f deploy/docker-compose.yaml --profile metrics up -d
+#   Without it the app uses its built-in unprivileged sampler (psutil + sysfs).
+name: microscopy-agent
+
+services:
+  ovms:
+    image: ${OVMS_IMAGE:-openvino/model_server:latest-gpu}
+    restart: unless-stopped
+    # planner LLM + VLM + L2 safety model; prepare once with deploy/ovms/setup_models.sh
+    command:
+      - --rest_port=8000
+      - --config_path=/models/config.json
+    devices:
+      - /dev/dri:/dev/dri           # remove for OVMS_DEVICE=CPU
+    group_add:
+      - "${RENDER_GID:-992}"        # getent group render | cut -d: -f3
+    environment:
+      - HTTPS_PROXY=${HTTPS_PROXY:-}
+      - HTTP_PROXY=${HTTP_PROXY:-}
+      - NO_PROXY=localhost,127.0.0.1,app,ovms
+    volumes:
+      - ${OVMS_MODELS_DIR:-./ovms_models}:/models   # repository written by setup_models.sh
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    depends_on: [ovms]
+    environment:
+      - MICRO_LLM_BASE_URL=${MICRO_LLM_BASE_URL-http://ovms:8000/v3}
+      - MICRO_PLANNER_MODEL=${MICRO_PLANNER_MODEL:-Qwen/Qwen3-8B}
+      - MICRO_ALLOWED_ORIGINS=http://localhost:8090,http://127.0.0.1:8090
+      - NO_PROXY=localhost,127.0.0.1,ovms,host.docker.internal
+      # HLS metrics-collector (profile "metrics"); empty = built-in sampler
+      - MICRO_METRICS_URL=${MICRO_METRICS_URL:-}
+      - MICRO_VLM_MODEL=${MICRO_VLM_MODEL:-Qwen/Qwen2.5-VL-7B-Instruct}
+      - MICRO_GUARD_MODEL=${MICRO_GUARD_MODEL:-Qwen/Qwen3Guard-Gen-0.6B}
+      # Geti / interim OpenVINO IR models, mounted under /models (see models.yaml):
+      - MICRO_MODEL_DETECTOR_RFDETR_COCO=/models/rfdetr-base_ov.xml
+      # - MICRO_MODEL_DETECTOR_GETI_RFDETR=/models/geti_rfdetr/model.xml
+      # - MICRO_MODEL_SEGMENTER_GETI_SAM=/models/geti_sam/model.xml
+      # - MICRO_MODEL_CLASSIFIER_GETI_RESNET=/models/geti_resnet/model.xml
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach the host-network metrics-collector
+    volumes:
+      - app_data:/data                                  # uploads, runs, audit, sessions, memory
+      - ${APP_MODELS_DIR:-../models}:/models:ro
+    ports:
+      - "127.0.0.1:8090:8090"   # single-user; put an authenticating proxy in front for network use
+
+  # Same image and settings as health-and-life-sciences-ai-suite/multi_modal_patient_monitoring.
+  # Needs privileged + host PID/network for PCM power, qmassa GPU and NPU counters.
+  # NOTE: it listens on 0.0.0.0:${METRICS_HTTP_PORT:-9000} (host network) - firewall that port on shared networks.
+  metrics-collector:
+    image: intel/hl-ai-metrics-collector:${METRICS_TAG:-1.0.1}
+    profiles: [metrics]
+    restart: unless-stopped
+    privileged: true
+    pid: host
+    network_mode: host
+    environment:
+      - NPU_LOG=/tmp/results/npu_usage.csv
+      - METRICS_DIR=/tmp/results
+      - METRICS_HTTP_PORT=${METRICS_HTTP_PORT:-9000}
+    volumes:
+      - ./metrics:/tmp/results
+      - /sys/devices:/sys/devices
+      - /dev/dri:/dev/dri:rw
+      - /sys/class/drm:/sys/class/drm:ro
+      - /sys/kernel/debug:/sys/kernel/debug:ro
+      - /run:/run
+      - /proc:/proc
+
+volumes:
+  app_data:

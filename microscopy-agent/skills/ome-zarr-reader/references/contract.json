@@ -1,0 +1,23 @@
+{
+  "entrypoint": "scripts/reader.py:run",
+  "category": "reader",
+  "status": "available",
+  "accepts_formats": ["ome-zarr"],
+  "cost": 1,
+  "inputs": {
+    "image": {"types": ["ImageRef"], "required": true, "description": "Uploaded OME-Zarr image"}
+  },
+  "outputs": {"stack": "ImageStack"},
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "series": {"type": "integer", "minimum": 0, "default": 0},
+      "level": {"type": "integer", "minimum": 0},
+      "max_side": {"type": "integer", "minimum": 64, "maximum": 16384, "default": 4096},
+      "t": {"type": "integer", "minimum": 0, "default": 0},
+      "z": {"type": "integer", "minimum": 0, "default": 0}
+    }
+  },
+  "fallbacks": []
+}

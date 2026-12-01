@@ -1,0 +1,26 @@
+{
+  "entrypoint": "scripts/traces.py:run",
+  "category": "analysis",
+  "status": "available",
+  "accepts_formats": ["ome-tiff", "tiff"],
+  "cost": 3,
+  "inputs": {
+    "image": {"types": ["ImageRef"], "required": true, "description": "Uploaded multi-frame (T) TIFF / OME-TIFF time-lapse"}
+  },
+  "outputs": {"report": "Report"},
+  "params": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "channel": {"type": "integer", "minimum": 0, "default": 0},
+      "frame_interval_s": {"type": "number", "exclusiveMinimum": 0},
+      "min_area_px": {"type": "integer", "minimum": 1, "default": 20},
+      "max_area_px": {"type": "integer", "minimum": 1, "default": 5000},
+      "baseline_window": {"type": "integer", "minimum": 5, "maximum": 5000, "default": 50},
+      "k_sigma": {"type": "number", "minimum": 1, "maximum": 20, "default": 4},
+      "min_dff": {"type": "number", "minimum": 0, "maximum": 10, "default": 0.1},
+      "min_gap": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 3}
+    }
+  },
+  "fallbacks": []
+}
