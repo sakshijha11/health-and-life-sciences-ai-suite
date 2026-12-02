@@ -1,6 +1,6 @@
 # Third-party Debian packages requiring GPL source redistribution
 # Format: package_name=version
-# Base image: intel/hls-si-endoscopy (FROM intel/dlstreamer-pipeline-server:2026.3.0-ubuntu24-rc2)
+# Base image: intel/hls-si-endoscopy (FROM intel/dlstreamer-pipeline-server:2026.3.0-ubuntu24-rc4)
 #
 adduser=3.137ubuntu1
 apt=2.8.4ubuntu0.1

@@ -15,7 +15,7 @@
 # SPDX-FileCopyrightText: (C) 2026 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-FROM intel/dlstreamer-pipeline-server:2026.3.0-ubuntu24-rc2
+FROM intel/dlstreamer-pipeline-server:2026.3.0-ubuntu24-rc4
  
 # Build proxy: pass with --build-arg http_proxy=... (docker-compose.yaml does this).
 # The *_proxy / *_PROXY names are Docker predefined build args, so RUN steps see
