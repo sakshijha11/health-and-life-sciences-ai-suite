@@ -9,7 +9,6 @@ and a full audit trail.
 * Architecture overview: [docs/user-guide/application-flow.md](docs/user-guide/application-flow.md)
 * HLD / LLD: [HLD.md](docs/HLD.md) / [LLD.md](docs/LLD.md)
 * Architecture diagrams: [HLD diagram](docs/images/hld.svg) / [LLD diagram](docs/images/lld.svg)
-* Team meeting script: [MEETING_PRESENTATION_SCRIPT.md](docs/MEETING_PRESENTATION_SCRIPT.md)
 
 Built on the **Google ADK**: `Workflow` graph nodes, `LlmAgent`s, Skills
 (`SKILL.md`), plugins and HITL `RequestInput`. The LLM is **Qwen3-8B on OpenVINO Model
