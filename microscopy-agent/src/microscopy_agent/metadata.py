@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Scientific instrument metadata: OME-XML and DICOM -> one flat, PHI-free dict.
+"""Scientific instrument metadata (ITEP-96790): OME-XML and DICOM -> one flat, PHI-free dict.
 
 Everything returned here may reach an LLM prompt or the UI, so values are length-capped
 and stripped of markup, and DICOM patient / institution tags are never copied (only

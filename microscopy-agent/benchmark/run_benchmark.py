@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Xeon / Core Ultra benchmark of the full agent pipeline.
+"""Xeon / Core Ultra benchmark of the full agent pipeline (ITEP-96814).
 
     PYTHONPATH=src python benchmark/run_benchmark.py --repeat 3
     MICRO_LLM_BASE_URL=http://127.0.0.1:8000/v3 PYTHONPATH=src python benchmark/run_benchmark.py --repeat 1
@@ -38,12 +36,18 @@ from microscopy_agent import llm  # noqa: E402
 from microscopy_agent.app import APP_NAME, build_runner  # noqa: E402
 from microscopy_agent.cli import converse, image_state  # noqa: E402
 
-SAMPLES = Path(os.environ.get("MICRO_SAMPLE_DIR", ROOT / "var" / "samples"))
+POC = ROOT.parent / "microscopy_poc"
+SYN = Path(tempfile.mkdtemp(prefix="micro-bench-img-"))  # synthetic images: the benchmark runs on any machine
 SCENARIOS = [
-    {"name": "jpg_count", "image": SAMPLES / "sample.jpg", "text": "count the cells"},
-    {"name": "jpg_measure", "image": SAMPLES / "sample.jpg", "text": "segment the cells and measure their area"},
-    {"name": "tonsil_full", "image": SAMPLES / "Tonsil 1.ome.zarr", "text": "replan: classify and measure the cells",
+    {"name": "jpg_count", "image": POC / "sample.jpg", "text": "count the cells"},
+    {"name": "jpg_measure", "image": POC / "sample.jpg", "text": "segment the cells and measure their area"},
+    {"name": "tonsil_full", "image": POC / "sbiad800" / "Tonsil 1.ome.zarr", "text": "replan: classify and measure the cells",
      "channels": [0, 1, 2]},
+    {"name": "syn_count", "image": SYN / "nuclei.png", "text": "count the cells"},
+    {"name": "syn_stardist", "image": SYN / "nuclei.png", "text": "count the nuclei using stardist"},
+    {"name": "syn_multiplex", "image": SYN / "multiplex.ome.tif", "text": "classify and measure the cells",
+     "channels": [0, 1, 2]},
+    {"name": "syn_calcium_video", "image": SYN / "calcium.mp4", "text": "analyse the calcium activity"},
 ]
 FIELDS = ["scenario", "mode", "rep", "warmup", "stage", "skill", "executed_skill", "status", "duration_s",
           "cpu_percent", "objects", "wall_s", "peak_rss_mb"]
@@ -66,9 +70,14 @@ def system_info() -> dict[str, Any]:
     core = ov.Core()
     cpu = next((line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
                 if line.startswith("model name")), platform.processor())
+    flags = next((set(line.split(":", 1)[1].split()) for line in Path("/proc/cpuinfo").read_text().splitlines()
+                  if line.startswith("flags")), set())
     return {
         "host": socket.gethostname(), "cpu": cpu, "physical_cores": psutil.cpu_count(logical=False),
         "logical_cores": psutil.cpu_count(), "ram_gb": round(psutil.virtual_memory().total / 2**30, 1),
+        "isa": sorted(f for f in flags if f in ("avx2", "avx512f", "avx512_bf16", "avx512_vnni", "avx_vnni",
+                                                "amx_bf16", "amx_int8", "amx_tile")),
+        "omp_threads": os.environ.get("OMP_NUM_THREADS"),
         "os": platform.platform(), "python": platform.python_version(), "openvino": ov.__version__,
         "ov_devices": {d: core.get_property(d, "FULL_DEVICE_NAME") for d in core.available_devices},
         "llm_mode": "llm" if llm.enabled() else "rules",
@@ -108,7 +117,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repeat", type=int, default=3, help="repetitions per scenario (first is warm-up)")
     ap.add_argument("--only", help="comma-separated scenario names")
+    ap.add_argument("--synthetic", action="store_true", help="only the syn_* scenarios (no sample data needed)")
     a = ap.parse_args()
+    sys.path.insert(0, str(ROOT / "eval"))
+    import synth
+
+    for name in ("nuclei.png", "multiplex.ome.tif", "calcium.mp4"):
+        synth.BUILDERS[name](SYN / name)
     info = system_info()
     mode = info["llm_mode"]
     print(json.dumps(info, indent=1))
@@ -124,6 +139,8 @@ def main() -> int:
         w.writeheader()
         for sc in SCENARIOS:
             if a.only and sc["name"] not in a.only.split(","):
+                continue
+            if a.synthetic and not sc["name"].startswith("syn_"):
                 continue
             if not sc["image"].exists():
                 print(f"skip {sc['name']}: {sc['image']} missing")

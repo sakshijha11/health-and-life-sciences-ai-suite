@@ -3,6 +3,7 @@ name: ome-tiff-reader
 description: Read an OME-TIFF or plain multi-page/multi-channel TIFF microscopy image into a native-bit-depth multi-channel 2D plane stack. Use whenever the input image format is ome-tiff or tiff. Parses OME-XML for channel names and physical pixel size and selects series, pyramid level, timepoint and z-plane.
 license: Apache-2.0
 metadata:
+  tickets: "ITEP-96804"
   category: "reader"
 ---
 

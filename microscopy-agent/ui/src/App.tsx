@@ -1,5 +1,3 @@
-// Copyright © 2026 Intel Corporation. All rights reserved.
-// SPDX-License-Identifier: Apache-2.0
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Json, type SseEvent } from "./api";
 import { AuditView } from "./Audit";
@@ -8,7 +6,7 @@ import brandSlot from "./assets/BrandSlot.svg";
 import { Dag } from "./Dag";
 import { GuideModal } from "./Guide";
 import { ConfigurationAccordion, PerformanceAccordion, ResourceAccordion, useMetrics } from "./Metrics";
-import { ApprovalPrompt, ChannelPrompt } from "./Prompts";
+import { ApprovalPrompt, ChannelPrompt, ReviewPrompt } from "./Prompts";
 import { Results } from "./Results";
 
 const TITLE = "Health & Life Sciences AI Suite";
@@ -29,13 +27,14 @@ const EXAMPLES = [
   "what channels does this image have?",
   "run the standard Geti HCI pipeline",
 ];
-const ACCEPT = ".png,.jpg,.jpeg,.tif,.tiff,.zip,.dcm,.dicom";
+const ACCEPT = ".png,.jpg,.jpeg,.tif,.tiff,.zip,.dcm,.dicom,.mp4,.avi";
 
 export default function App() {
   const [health, setHealth] = useState<Json | null>(null);
   const [sid, setSid] = useState("");
   const [image, setImage] = useState<Json | null>(null);
   const [approval, setApproval] = useState(true);
+  const [review, setReview] = useState(true);
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
@@ -60,11 +59,11 @@ export default function App() {
     });
 
   const newSession = useCallback(async () => {
-    const s = await api.newSession(approval);
+    const s = await api.newSession(approval, review);
     setSid(s.id);
     setImage(null);
     setItems([]);
-  }, [approval]);
+  }, [approval, review]);
 
   useEffect(() => {
     api.health().then(setHealth, () => setHealth(null));
@@ -100,7 +99,7 @@ export default function App() {
             push({ kind: "input", req: data, answered: false });
             break;
           case "final":
-            if (data.run_id) push({ kind: "result", final: data, run: lastRun });
+            if (data.run_id && data.deliverables) push({ kind: "result", final: data, run: lastRun });
             else push({ kind: "assistant", text: data.message || data.status });
             break;
           case "message":
@@ -153,6 +152,11 @@ export default function App() {
     if (sid) await api.setApproval(sid, v).catch(() => undefined);
   };
 
+  const toggleReview = async (v: boolean) => {
+    setReview(v);
+    if (sid) await api.setReview(sid, v).catch(() => undefined);
+  };
+
   const info = image?.info ?? {};
   return (
     <div className="app">
@@ -171,6 +175,11 @@ export default function App() {
             <input type="checkbox" checked={approval} onChange={(e) => toggleApproval(e.target.checked)} />
             <span className="slider" />
             Ask before running a pipeline
+          </label>
+          <label className="switch" title="After each run, ask whether the results are acceptable; feedback triggers a re-plan">
+            <input type="checkbox" checked={review} onChange={(e) => toggleReview(e.target.checked)} />
+            <span className="slider" />
+            Review results
           </label>
         </div>
         <div className="row">
@@ -312,6 +321,8 @@ export default function App() {
                   case "input":
                     return it.req.payload.kind === "channel_mapping" ? (
                       <ChannelPrompt key={i} req={it.req} disabled={it.answered || busy} onAnswer={(r) => answer(i, it.req, r)} />
+                    ) : it.req.payload.kind === "review" ? (
+                      <ReviewPrompt key={i} req={it.req} disabled={it.answered || busy} onAnswer={(r) => answer(i, it.req, r)} />
                     ) : (
                       <ApprovalPrompt key={i} req={it.req} disabled={it.answered || busy} onAnswer={(r) => answer(i, it.req, r)} />
                     );

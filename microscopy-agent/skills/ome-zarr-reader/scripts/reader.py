@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""OME-Zarr reader skill."""
+"""OME-Zarr reader skill (ITEP-96803)."""
 
 from __future__ import annotations
 

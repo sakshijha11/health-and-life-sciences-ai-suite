@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""OME-TIFF / TIFF reader skill."""
+"""OME-TIFF / TIFF reader skill (ITEP-96804)."""
 
 from __future__ import annotations
 

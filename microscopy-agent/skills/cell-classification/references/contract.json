@@ -2,6 +2,7 @@
   "entrypoint": "scripts/classify.py:run",
   "category": "classification",
   "status": "available",
+  "tickets": ["ITEP-96798", "ITEP-96793", "ITEP-96792"],
   "cost": 2,
   "inputs": {
     "tiles": {"types": ["TileSet"], "required": true, "description": "Preprocessed image (+ raw stack)"},
@@ -12,7 +13,7 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
-      "backend": {"type": "string", "enum": ["auto", "geti_resnet", "markers", "morphology", "rules"], "default": "auto"},
+      "backend": {"type": "string", "enum": ["auto", "resnet", "geti_resnet", "markers", "morphology", "rules"], "default": "auto"},
       "markers": {"type": "array", "items": {"type": "string"}, "maxItems": 32, "description": "restrict marker phenotyping to these channel names"},
       "thresholds": {"type": "object", "additionalProperties": {"type": "number"}, "description": "per-marker raw-intensity positivity thresholds (override Otsu)"},
       "min_ratio": {"type": "number", "minimum": 1, "default": 1.5},

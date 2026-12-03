@@ -2,10 +2,11 @@
   "entrypoint": "scripts/traces.py:run",
   "category": "analysis",
   "status": "available",
-  "accepts_formats": ["ome-tiff", "tiff"],
+  "tickets": ["ITEP-96795", "ITEP-96808"],
+  "accepts_formats": ["ome-tiff", "tiff", "video"],
   "cost": 3,
   "inputs": {
-    "image": {"types": ["ImageRef"], "required": true, "description": "Uploaded multi-frame (T) TIFF / OME-TIFF time-lapse"}
+    "image": {"types": ["ImageRef"], "required": true, "description": "Uploaded time-lapse: multi-frame (T) TIFF / OME-TIFF or MP4 / AVI video"}
   },
   "outputs": {"report": "Report"},
   "params": {
@@ -19,7 +20,9 @@
       "baseline_window": {"type": "integer", "minimum": 5, "maximum": 5000, "default": 50},
       "k_sigma": {"type": "number", "minimum": 1, "maximum": 20, "default": 4},
       "min_dff": {"type": "number", "minimum": 0, "maximum": 10, "default": 0.1},
-      "min_gap": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 3}
+      "min_gap": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 3},
+      "roi_backend": {"type": "string", "enum": ["classical", "stardist"], "default": "classical"},
+      "video_out": {"type": "boolean", "default": true}
     }
   },
   "fallbacks": []

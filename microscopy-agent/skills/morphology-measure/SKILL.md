@@ -1,8 +1,9 @@
 ---
 name: morphology-measure
-description: Measure per-cell morphology (area, perimeter, eccentricity, solidity, major/minor axis, circularity, physical area in square microns when pixel size is known) and per-channel mean intensity at native bit depth for every segmented instance, returning a measurement table. Open alternative to ImageJ MorphoLibJ.
+description: Measure per-cell morphology (area, perimeter, eccentricity, solidity, major/minor axis, circularity, physical area in square microns when pixel size is known) and per-channel mean intensity at native bit depth for every segmented instance, returning a measurement table. Open alternative to ImageJ MorphoLibJ for ITEP-96801.
 license: Apache-2.0
 metadata:
+  tickets: "ITEP-96801"
   category: "measurement"
 ---
 

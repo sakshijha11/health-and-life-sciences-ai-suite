@@ -2,6 +2,7 @@
   "entrypoint": "scripts/segment.py:run",
   "category": "segmentation",
   "status": "available",
+  "tickets": ["ITEP-96796", "ITEP-96797"],
   "cost": 2,
   "inputs": {
     "tiles": {"types": ["TileSet"], "required": true, "description": "Preprocessed image"},
@@ -12,7 +13,7 @@
     "type": "object",
     "additionalProperties": false,
     "properties": {
-      "backend": {"type": "string", "enum": ["auto", "geti_sam", "maskrcnn_swint", "otsu"], "default": "auto"},
+      "backend": {"type": "string", "enum": ["auto", "microsam", "geti_sam", "maskrcnn_swint", "otsu"], "default": "auto"},
       "box_padding_px": {"type": "integer", "minimum": 0, "maximum": 64, "default": 2}
     }
   },

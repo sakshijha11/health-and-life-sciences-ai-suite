@@ -3,6 +3,7 @@ name: stardist-segmentation
 description: StarDist star-convex nuclei segmentation on OpenVINO (2D_versatile_fluo). Detects and segments nuclei in one step, no detector needed. Use when the user asks for StarDist or for precise nuclei masks in fluorescence images.
 license: Apache-2.0
 metadata:
+  tickets: "ITEP-96800"
   category: "segmentation"
 ---
 

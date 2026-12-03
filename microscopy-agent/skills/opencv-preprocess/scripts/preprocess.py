@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""OpenCV preprocess skill: channel mapping + normalisation + grid split."""
+"""OpenCV preprocess skill: channel mapping + normalisation + grid split (ITEP-96802)."""
 
 from __future__ import annotations
 

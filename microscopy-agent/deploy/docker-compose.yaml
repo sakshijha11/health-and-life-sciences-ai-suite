@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 # Microscopy Planner Agent + OpenVINO Model Server.
 #   docker compose -f deploy/docker-compose.yaml up -d --build
 # Models: deploy/ovms/setup_models.sh ./deploy/ovms_models  (planner + VLM + guard; Xeon: OVMS_DEVICE=CPU, set device "CPU" in the graphs)
@@ -13,7 +11,7 @@ services:
   ovms:
     image: ${OVMS_IMAGE:-openvino/model_server:latest-gpu}
     restart: unless-stopped
-    # planner LLM + VLM + L2 safety model; prepare once with deploy/ovms/setup_models.sh
+    # planner LLM + VLM (ITEP-96808) + L2 safety model; prepare once with deploy/ovms/setup_models.sh
     command:
       - --rest_port=8000
       - --config_path=/models/config.json
@@ -54,7 +52,7 @@ services:
       - "host.docker.internal:host-gateway"   # reach the host-network metrics-collector
     volumes:
       - app_data:/data                                  # uploads, runs, audit, sessions, memory
-      - ${APP_MODELS_DIR:-../models}:/models:ro
+      - ${APP_MODELS_DIR:-../../microscopy_poc/output}:/models:ro
     ports:
       - "127.0.0.1:8090:8090"   # single-user; put an authenticating proxy in front for network use
 

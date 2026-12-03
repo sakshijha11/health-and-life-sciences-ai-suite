@@ -1,5 +1,3 @@
-// Copyright © 2026 Intel Corporation. All rights reserved.
-// SPDX-License-Identifier: Apache-2.0
 import { useState } from "react";
 import type { Json } from "./api";
 import { Dag } from "./Dag";
@@ -51,6 +49,38 @@ export function ChannelPrompt({ req, onAnswer, disabled }: { req: Json; onAnswer
         ))}
         <button onClick={submit} disabled={disabled}>
           Use these channels
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function ReviewPrompt({ req, onAnswer, disabled }: { req: Json; onAnswer: Answer; disabled: boolean }) {
+  const [feedback, setFeedback] = useState("");
+  return (
+    <div className="card prompt">
+      <div className="card-title">Review results</div>
+      <p>{req.message}</p>
+      <div className="row">
+        <button onClick={() => onAnswer({ accepted: true })} disabled={disabled}>
+          Accept
+        </button>
+      </div>
+      <div className="row">
+        <input
+          value={feedback}
+          maxLength={500}
+          placeholder="What should change? e.g. use StarDist, also measure intensity"
+          onChange={(e) => setFeedback(e.target.value)}
+          disabled={disabled}
+        />
+        <button
+          className="secondary"
+          onClick={() => onAnswer({ accepted: false, feedback: feedback.trim() })}
+          disabled={disabled || !feedback.trim()}
+          title={`${req.payload.rounds_left ?? 0} re-plan(s) left`}
+        >
+          Re-plan with feedback
         </button>
       </div>
     </div>

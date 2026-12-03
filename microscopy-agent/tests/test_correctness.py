@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Result correctness (not just "it runs"): ground-truth images through the real pipeline."""
 
 from __future__ import annotations
@@ -67,13 +65,67 @@ def test_segmentation_mask_is_on_the_cell(images):
     assert abs(item["area_px"] - np.pi * 100) / (np.pi * 100) < 0.15
 
 
+def _load_skill(folder: str, script: str):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(script, ROOT / "skills" / folder / "scripts" / f"{script}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_microsam_box_prompt_masks_the_cell():
+    """ITEP-96797 open stand-in: micro-sam (OpenVINO) segments the prompted disc, not the box."""
+    from microscopy_agent import models
+    from microscopy_agent.ports import Detections, ImageRef, ImageStack, TileSet
+
+    if models.resolve("segmenter", "microsam_vitb_lm") is None:
+        pytest.skip("micro-sam IR not converted (tools/convert_microsam.py)")
+    seg = _load_skill("cell-segmentation", "segment")
+    yy, xx = np.mgrid[:256, :256]
+    discs = [(80, 80, 22), (170, 160, 30)]
+    g = np.full((256, 256), 25, np.uint8)
+    for cy, cx, r in discs:
+        g[(yy - cy) ** 2 + (xx - cx) ** 2 <= r * r] = 200
+    rgb = np.stack([g, g, g], -1)
+    stack = ImageStack(data=g[None], channel_names=["x"], source=ImageRef(path=Path("x.png"), format="png"))
+    ts = TileSet(stack=stack, rgb=rgb, tiles=[(0, 0, 256, 256)], channel_mapping={})
+    dets = Detections(items=[{"bbox_xyxy_px": [cx - r - 3.0, cy - r - 3.0, cx + r + 3.0, cy + r + 3.0], "class_id": 0, "confidence": 1.0}
+                             for cy, cx, r in discs], image_size=(256, 256), model="t")
+    inst = seg.run({"tiles": ts, "detections": dets}, {"backend": "microsam"}, _Ctx())["instances"]
+    assert inst.model.startswith("micro-sam")
+    for item, (_, _, r) in zip(inst.items, discs):
+        assert abs(item["area_px"] - np.pi * r * r) / (np.pi * r * r) < 0.15
+        assert item["mask_score"] > 0.5
+
+
+def test_resnet_bloodmnist_classifier_on_test_split():
+    """ITEP-96798 open stand-in: the adapter (crop, normalisation from rt_info, softmax) reproduces the
+    model's BloodMNIST test accuracy when the box frames the cell like the dataset does."""
+    import dataclasses
+
+    from microscopy_agent import models
+
+    entry = models.resolve("classifier", "resnet18_bloodmnist")
+    npz = ROOT.parent / "microscopy_poc" / "output" / "resnet_blood" / "data" / "bloodmnist_64.npz"
+    if entry is None or not npz.exists():
+        pytest.skip("ResNet-18 BloodMNIST IR / data not present (tools/train_resnet_bloodmnist.py)")
+    cls = _load_skill("cell-classification", "classify")
+    d = np.load(npz)
+    x, y = d["test_images"][:160], d["test_labels"].ravel()[:160]
+    entry = dataclasses.replace(entry, extra={**entry.extra, "crop_scale": 1.0})
+    labels, probs = cls.resnet_predict(np.concatenate(list(x), 1), [[64.0 * i, 0.0, 64.0 * (i + 1), 64.0] for i in range(len(x))], entry)
+    assert len(labels) == 8 and labels[0] == "basophil"
+    assert (probs.argmax(1) == y).mean() > 0.9
+
+
 class _Ctx:
     def log(self, *a, **k):
         pass
 
 
 def test_geti_dataset_export(tmp_path):
-    """The zip imports as COCO (annotations + clean image on the same pixel grid) and keeps
+    """ITEP-96791/96793: the zip imports as COCO (annotations + clean image on the same pixel grid) and keeps
     the native 16-bit channels."""
     import importlib.util
     import json
@@ -113,11 +165,79 @@ def test_geti_dataset_export(tmp_path):
         poly = np.array(coco["annotations"][0]["segmentation"][0]).reshape(-1, 2)
         assert abs(poly[:, 0].mean() - 60) < 1.5 and abs(poly[:, 1].mean() - 40) < 1.5
         assert coco["categories"][0]["name"] == "T cell"
-        assert coco["categories"][0]["supercategory"] == "immune/lymphocyte"  # lineage hierarchy
+        assert coco["categories"][0]["supercategory"] == "immune/lymphocyte"  # ITEP-96792 hierarchy
         assert coco["annotations"][0]["attributes"]["states"] == ["proliferating"]  # multi-label states
         t = tifffile.imread(zf.open(im["raw_file"]))
         assert t.dtype == np.uint16 and t.shape == raw.shape and (t == raw).all()
     assert not (out.out_dir / "raw.ome.tif").exists()
+
+
+def test_configurable_export_filters_classes_channels_attributes(tmp_path):
+    """ITEP-96791/96792: export only the requested classes / channels / attributes; the CSV keeps every cell."""
+    import csv
+    import importlib.util
+    import json
+    import zipfile
+
+    import tifffile
+
+    from microscopy_agent.ports import Detections, ImageRef, ImageStack, MeasurementTable, TileSet
+
+    spec = importlib.util.spec_from_file_location("report", ROOT / "skills" / "results-report" / "scripts" / "report.py")
+    rep = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rep)
+    raw = np.stack([np.full((64, 64), v, np.uint16) for v in (100, 200, 300)])
+    rgb = np.zeros((64, 64, 3), np.uint8)
+    stack = ImageStack(data=raw, channel_names=["DAPI", "CD3", "CD68"], source=ImageRef(path=Path("t.ome.tif"), format="ome-tiff"))
+    ts = TileSet(stack=stack, rgb=rgb, tiles=[(0, 0, 64, 64)], channel_mapping={})
+    cell = lambda x, label, lin: {"bbox_xyxy_px": [x, 10.0, x + 8, 18.0], "class_id": 0, "label": label, "score": 0.8,
+                                  "area_px": 64, "lineage": lin, "positive_markers": [], "attributes": []}
+    dets = Detections(items=[cell(2.0, "Helper T cell", "immune/lymphocyte/T cell/Helper T cell"),
+                             cell(20.0, "Macrophage", "immune/myeloid/Macrophage"),
+                             cell(40.0, "Cytotoxic T cell", "immune/lymphocyte/T cell/Cytotoxic T cell")],
+                      image_size=(64, 64), model="t", kind="ClassifiedInstances")
+    meas = MeasurementTable(rows=[{"instance": i, "area_um2": 10.0 + i} for i in range(3)], columns=["instance", "area_um2"])
+    ctx = _Ctx()
+    ctx.run_dir = tmp_path / "abcdef1234"
+    params = {"content_check": False, "export_classes": ["T cells"], "export_channels": ["cd3", 0, "Ki67"],
+              "export_attributes": ["lineage", "measurements"]}
+    out = rep.run({"tiles": ts, "objects": dets, "measurements": meas}, params, ctx)["report"]
+    coco = json.loads((out.out_dir / "annotations.coco.json").read_text())
+    assert [a["id"] for a in coco["annotations"]] == [1, 2]
+    assert [c["name"] for c in coco["categories"]] == ["Cytotoxic T cell", "Helper T cell"]
+    a = coco["annotations"][1]["attributes"]
+    assert a == {"lineage": "immune/lymphocyte/T cell/Cytotoxic T cell", "area_um2": 12.0}
+    summary = json.loads((out.out_dir / "summary.json").read_text())
+    assert summary["export"]["exported"] == 2 and summary["export"]["of"] == 3
+    assert summary["export"]["channels"] == ["CD3", "DAPI"] and summary["export"]["unmatched_channels"] == ["Ki67"]
+    assert any(c["code"] == "export_channels" for c in summary["quality"]["checks"])
+    assert coco["info"]["export"]["classes"] == ["T cells"]
+    with open(out.out_dir / "cells.csv", newline="") as f:
+        assert len(list(csv.DictReader(f))) == 3
+    with zipfile.ZipFile(out.out_dir / "geti_dataset.zip") as zf:
+        z = json.loads(zf.read("annotations/instances_default.json"))
+        assert len(z["annotations"]) == 2 and z["images"][0]["raw_channels"] == ["CD3", "DAPI"]
+        t = tifffile.imread(zf.open(z["images"][0]["raw_file"]))
+        assert t.shape == (2, 64, 64) and (t[0] == 200).all() and (t[1] == 100).all()
+
+
+def test_export_spec_parsing():
+    from microscopy_agent.planner import compose, export_spec, rule_intent
+    from microscopy_agent.registry import SkillRegistry
+
+    text = "classify the cells and export only T cells and macrophages with channels DAPI and CD3 including lineage and measurements"
+    spec, rest = export_spec(text)
+    assert spec == {"classes": ["t cell", "macrophage"], "channels": ["DAPI", "CD3"], "attributes": ["lineage", "measurements"]}
+    assert "export" not in rest
+    assert export_spec("count the nuclei")[0] is None
+    intent = rule_intent(text)
+    assert intent.export == spec
+    assert not intent.channel_mapping  # export channels are not the models' channel mapping
+    reg = SkillRegistry(ROOT / "skills")
+    plan = compose(intent, reg, "ome-tiff")
+    rep = next(n for n in plan.nodes if n.skill == "results-report")
+    assert rep.params["export_classes"] == ["t cell", "macrophage"]
+    assert rep.params["export_attributes"] == ["lineage", "measurements"]
 
 
 def test_dicom_reader_assembles_tiles_without_phi(images, tmp_path):
@@ -231,6 +351,45 @@ def test_rule_intent(text, task):
     assert rule_intent(text).task == task
 
 
+def test_calcium_traces_on_video_writes_annotated_video(tmp_path):
+    """ITEP-96795/96808: MP4 in -> ROIs, events, frame rate from the container, annotated MP4 + WebP preview out."""
+    import importlib.util
+    import json
+
+    from PIL import Image
+
+    from microscopy_agent.ports import ImageRef
+
+    spec = importlib.util.spec_from_file_location("traces", ROOT / "skills" / "calcium-traces" / "scripts" / "traces.py")
+    tr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tr)
+    mp4 = tmp_path / "calcium.mp4"
+    gt = synth.calcium_video(mp4)
+    ctx = _Ctx()
+    ctx.run_dir = tmp_path / "run"
+    out = tr.run({"image": ImageRef(path=mp4, format="video")}, {}, ctx)["report"]
+    s = json.loads((out.out_dir / "summary.json").read_text())
+    assert s["source_format"] == "video" and s["calcium"]["frames"] == 200
+    assert s["calcium"]["frame_interval_s"] == pytest.approx(0.1)
+    assert abs(s["count"] - len(gt["cells"])) <= 3 and s["calcium"]["events_total"] > 0
+    assert out.files["video"] == "overlay.mp4" and (out.out_dir / "overlay.mp4").stat().st_size > 0
+    with Image.open(out.out_dir / "overlay.webp") as im:
+        assert im.n_frames > 1
+
+
+def test_video_upload_routes_to_calcium():
+    from microscopy_agent.planner import compose, rule_intent
+    from microscopy_agent.registry import SkillRegistry
+
+    reg = SkillRegistry(ROOT / "skills")
+    assert "video" in reg.get("calcium-traces").accepts_formats
+    intent = rule_intent("find the firing cells using stardist")
+    intent.task = "calcium"
+    plan = compose(intent, reg, "video")
+    assert [n.skill for n in plan.nodes] == ["calcium-traces"]
+    assert plan.nodes[0].params.get("roi_backend") == "stardist"
+
+
 def test_llm_narrative_keeps_exact_numbers():
     from microscopy_agent import agents
 
@@ -254,3 +413,30 @@ def test_guard_parsing(monkeypatch, out, safe, cat):
 
     monkeypatch.setattr(llm, "_chat", lambda *a, **k: out)
     assert llm.guard_check("x") == (safe, cat)
+
+
+def test_harvest_prompts_redacts_dedups_and_skips_known(tmp_path):
+    """Independent eval set: real requests from the session store, PHI-redacted, minus the developer-written cases."""
+    import json
+    import sqlite3
+
+    import harvest_prompts
+
+    db = tmp_path / "sessions.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE events (session_id TEXT, timestamp REAL, event_data TEXT)")
+    img = {"author": "user", "actions": {"state_delta": {"image": {"format": "ome-tiff", "name": "secret_study.tif",
+                                                                    "info": {"channels": 5}}}}}
+    msg = lambda t: {"author": "user", "content": {"role": "user", "parts": [{"text": t}]}}  # noqa: E731
+    events = [img, msg("count the cells"), msg("Count T cells for patient John Smith, MRN: AB12345"),
+              msg("count t cells for patient John Smith, MRN: AB12345?"), msg('{"channel_mapping": {}}'),
+              {"author": "agent", "content": {"role": "model", "parts": [{"text": "Found 12 cells"}]}}]
+    con.executemany("INSERT INTO events VALUES (?, ?, ?)", [("s1", float(i), json.dumps(e)) for i, e in enumerate(events)])
+    con.commit()
+    con.close()
+    rows = harvest_prompts.harvest(db)
+    assert len(rows) == 1  # "count the cells" is a developer case; the repeat and the HITL answer are dropped
+    r = rows[0]
+    assert "John" not in r["text"] and "AB12345" not in r["text"] and set(r["_meta"]["phi_redacted"]) >= {"mrn"}
+    assert r["image"] == "ometiff" and r["task"] == [] and r["expect"] == ""
+    assert "secret_study" not in json.dumps(r)

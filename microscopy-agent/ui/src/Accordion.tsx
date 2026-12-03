@@ -1,5 +1,3 @@
-// Copyright © 2026 Intel Corporation. All rights reserved.
-// SPDX-License-Identifier: Apache-2.0
 import { useState, type ReactNode } from "react";
 
 export function Accordion({ title, children, defaultOpen = true, extra }: {

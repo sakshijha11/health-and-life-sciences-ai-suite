@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""FastAPI surface: sessions, upload guardrails, SSE chat + HITL resume, artifact confinement."""
+"""FastAPI surface: sessions, upload guardrails, SSE chat + HITL resume, artifact confinement (ITEP-96813)."""
 
 from __future__ import annotations
 

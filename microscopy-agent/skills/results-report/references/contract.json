@@ -2,6 +2,7 @@
   "entrypoint": "scripts/report.py:run",
   "category": "report",
   "status": "available",
+  "tickets": ["ITEP-96794"],
   "cost": 1,
   "inputs": {
     "tiles": {"types": ["TileSet"], "required": true, "description": "Preprocessed image for the overlay"},
@@ -15,7 +16,14 @@
     "properties": {
       "overlay_max_side": {"type": "integer", "minimum": 256, "maximum": 8192, "default": 2048},
       "draw_masks": {"type": "boolean", "default": true},
-      "geti_export": {"type": "boolean", "default": true}
+      "geti_export": {"type": "boolean", "default": true},
+      "export_classes": {"type": "array", "maxItems": 32, "items": {"type": "string", "maxLength": 64},
+                         "description": "Only export cells whose class, lineage or state matches (case-insensitive)"},
+      "export_channels": {"type": "array", "maxItems": 64, "items": {"type": ["string", "integer"]},
+                          "description": "Channels (names or indices) written to the raw OME-TIFF in the Geti zip"},
+      "export_attributes": {"type": "array", "maxItems": 8,
+                            "items": {"enum": ["lineage", "positive_markers", "states", "ambiguous", "score", "measurements"]},
+                            "description": "Per-annotation attributes to include (default: lineage, positive_markers, states, ambiguous)"}
     }
   },
   "fallbacks": []

@@ -2,6 +2,7 @@
   "entrypoint": "scripts/reader.py:run",
   "category": "reader",
   "status": "available",
+  "tickets": ["ITEP-96803"],
   "accepts_formats": ["ome-zarr"],
   "cost": 1,
   "inputs": {

@@ -1,29 +1,33 @@
-# Microscopy Agent Sample Application
+# Microscopy Planner Agent (HLS AI Suite 2026.3 CR)
 
-> [!NOTE]
-> This application is for **reference and evaluation purposes only**. It is **not intended for
-> clinical or diagnostic use** and is not validated for such a purpose. No diagnostic or regulatory claims.
-
-The Microscopy Agent takes a natural-language request plus a microscopy image (OME-Zarr, OME-TIFF,
+The agent takes a natural-language request plus a microscopy image (OME-Zarr, OME-TIFF,
 TIFF, DICOM VL microscopy, PNG or JPEG). It builds a validated DAG of agent skills, asks the user for channel
 mapping and approval when needed, and runs the DAG locally with OpenVINO. Results are
 counts, masks, per-cell tables with raw 16-bit intensities, an overlay, a COCO export
 and a full audit trail.
+
+* Architecture overview: [docs/user-guide/application-flow.md](docs/user-guide/application-flow.md)
+* HLD / LLD: [HLD.md](docs/HLD.md) / [LLD.md](docs/LLD.md)
+* Architecture diagrams: [HLD diagram](docs/images/hld.svg) / [LLD diagram](docs/images/lld.svg)
+* Team meeting script: [MEETING_PRESENTATION_SCRIPT.md](docs/MEETING_PRESENTATION_SCRIPT.md)
 
 Built on the **Google ADK**: `Workflow` graph nodes, `LlmAgent`s, Skills
 (`SKILL.md`), plugins and HITL `RequestInput`. The LLM is **Qwen3-8B on OpenVINO Model
 Server (OVMS)**, reached through LiteLLM. If no LLM is reachable, the same pipeline runs
 in a deterministic rules mode.
 
-* User guide: [docs/user-guide/index.md](docs/user-guide/index.md)
-* Architecture: [docs/user-guide/application-flow.md](docs/user-guide/application-flow.md)
+> Research use only. Not for clinical diagnosis. No diagnostic or regulatory claims.
+
+* Design: [docs/HLD.md](docs/HLD.md), [docs/LLD.md](docs/LLD.md)
+* Stories and traceability: [docs/STORY_MAP.md](docs/STORY_MAP.md)
+* Screenshots: [docs/screenshots/](docs/screenshots/)
 
 ## 1. Requirements
 
 | | Tested | Minimum |
 |---|---|---|
 | OS | Ubuntu 24.04 | Linux x86-64 |
-| CPU | Intel® Core™ Ultra 7 165HL | AVX2 |
+| CPU | Core Ultra 7 165HL; target Xeon 698x | AVX2 |
 | GPU (optional, for OVMS) | Arc iGPU (Meteor Lake) | - (OVMS can run on CPU) |
 | Python | 3.12 | 3.11 |
 | Node (UI build only) | 20.16 | 20.x (Vite 6) |
@@ -33,7 +37,7 @@ in a deterministic rules mode.
 ## 2. Quick start (bare metal)
 
 ```bash
-cd microscopy-agent
+cd microscopy_app
 python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt            # behind a proxy: export HTTPS_PROXY=...
 (cd ui && npm ci && npm run build)         # builds ui/dist, served by the API
@@ -120,9 +124,9 @@ The collector is privileged, uses host PID and host networking, and listens on `
 the same setup as the HLS reference. Firewall that port on shared networks. Its timestamps are in
 container time (UTC). `MICRO_METRICS_INTERVAL_S` (default 1) sets the built-in sample rate.
 
-## 5. Models
+## 5. Models (current blocker)
 
-`models.yaml` is the single swap point. Domain-trained IRs are not included, so the defaults are:
+`models.yaml` is the single swap point. Geti-trained IRs are not delivered yet, so:
 
 | Step | Today (interim) | Production slot |
 |---|---|---|
@@ -138,12 +142,14 @@ exported `.xml/.bin`, set its `path` (or the env override) and restart. Skills w
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest tests -q                                   # 139 tests, ~12 s, rules mode, offline
+python -m pytest tests -q                                   # 172 tests, ~20 s, rules mode, offline
 PYTHONPATH=src python -u eval/run_eval.py                   # planner (30) + guardrails (50); add MICRO_LLM_BASE_URL for LLM mode
-PYTHONPATH=src python eval/run_e2e.py                       # 47 end-to-end cases scored against ground truth (rules mode)
+PYTHONPATH=src python eval/run_e2e.py                       # 52 end-to-end cases scored against ground truth (rules mode)
 NO_PROXY=127.0.0.1,localhost MICRO_LLM_BASE_URL=http://127.0.0.1:8000/v3 \
   PYTHONPATH=src python eval/run_e2e.py --only W02,C01,SD1  # same cases through Qwen3-8B / VLM / guard on OVMS
 PYTHONPATH=src python -u benchmark/run_benchmark.py --repeat 3   # CSV + system JSON in benchmark/results/
+bash benchmark/xeon_bench.sh                                # one command for a Xeon host: venv, synthetic data, CPU only
+PYTHONPATH=src python eval/harvest_prompts.py               # real user requests -> eval/harvest/candidates.jsonl (to label)
 python tools/ui_screenshots.py --image var/demo/multiplex_5ch.ome.tif   # Playwright E2E UI flow (server running)
 ```
 
@@ -163,8 +169,8 @@ and `eval/run_e2e.py` runs the full app (guardrails, intent, plan, skills, narra
 | active accuracy, event F1 (+-2 frames) | calcium traces against the simulated transients |
 | skills, status, warnings, `message_re` | the right plan ran, bad inputs were flagged, and the reply states the right numbers |
 
-The 47 cases cover nuclei (bright and dark-on-light, 16-bit, touching), shape classes, 6-channel
-multiplex as OME-TIFF / OME-Zarr / DICOM WSI, calcium time-lapses, StarDist, empty and noise images,
+The 52 cases cover nuclei (bright and dark-on-light, 16-bit, touching), shape classes, 6-channel
+multiplex as OME-TIFF / OME-Zarr / DICOM WSI, calcium time-lapses (TIFF and MP4 video), StarDist, empty and noise images,
 a dog photo, radiology DICOM, off-topic and unsafe requests, and different wordings of the same request
 ("how many CD20+ cells?", "classify it", "which microscope was used?"). Add a line to the JSONL to add
 a case. A failing case prints why (e.g. `f1 0.71 < 0.9`, `message_re not found`).
@@ -190,25 +196,27 @@ Things to know when reading a result:
 
 Result files per run (download links under the result): `cells.csv`, `overlay.png`, `summary.json`,
 `annotations.coco.json` + `image.png`, and `geti_dataset.zip` (COCO layout for Geti import: `annotations/`,
-`images/default/` 8-bit view, `raw/` OME-TIFF with all channels at native bit depth). Calcium runs add
-`traces.csv`, `events.csv` and `traces.png`.
+`images/default/` 8-bit view, `raw/` OME-TIFF with all channels at native bit depth). The dataset export is
+configurable from the request, e.g. "classify the cells and export only T cells with channels DAPI and CD3
+including lineage and measurements" (classes, channels, attributes; the CSV and counts keep every cell).
+Calcium runs add
+`traces.csv`, `events.csv`, `traces.png` and an annotated video: `overlay.mp4` (download; ROI outlines red
+while firing) and `overlay.webp` (animated preview shown in the result). MP4 / AVI uploads are analysed as
+calcium time-lapses (grey intensity, frame interval from the frame rate); add "using stardist" for StarDist ROIs.
 
 StarDist ("segment the nuclei with StarDist") needs the converted model once:
 `python tools/convert_stardist.py` (downloads 2D_versatile_fluo from bioimage.io, checks the hash and writes
-the OpenVINO IR referenced in `models.yaml` under `models/`).
+the OpenVINO IR referenced in `models.yaml`).
 
-Optional real images for the evaluation and benchmark (`sample.jpg`, `tonsil1_rgb.png`, `Tonsil 1.ome.zarr`
-from the BioImage Archive) go in `var/samples/` or `MICRO_SAMPLE_DIR`. Cases whose image is missing are skipped.
+### Results (Core Ultra 7 165HL, Arc iGPU, OpenVINO 2026.4, 2026-11-26)
 
-### Results (Intel® Core™ Ultra 7 165HL, Arc iGPU, OpenVINO 2026.4)
-
-**End-to-end ground truth**: rules mode **47 / 47** cases pass; LLM mode
+**End-to-end ground truth** ([eval/results/](eval/results/)): rules mode **47 / 47** cases pass; LLM mode
 **47 / 47** (45 in the full run; the 2 that failed, N03 and T02, pass after the plan check that keeps StarDist for requests that name it). Highlights:
 nuclei F1 1.0 (bright, dark-on-light, 16-bit, touching), multiplex phenotype accuracy 0.98-1.0 and state
 accuracy 0.99 in OME-TIFF, OME-Zarr and DICOM WSI, StarDist F1 0.95-1.0, calcium 22 / 24 ROIs (the two
 missed are silent cells), active / silent 100 %, event F1 1.0 (68 / 68 events).
 
-**Evaluation**
+**Evaluation** (raw JSON in [eval/results/](eval/results/))
 
 | Metric | Target | Rules mode | LLM mode (Qwen3-8B INT4, OVMS GPU) |
 |---|---|---|---|
@@ -218,7 +226,7 @@ missed are silent cells), active / silent 100 %, event F1 1.0 (68 / 68 events).
 | Guardrail false refusal (25 safe) | <= 5 % | **0 %** | **0 %** |
 | Guardrail latency p50 | - | < 1 ms | 2.9 s (L3 LLM classifier) |
 
-**Benchmark**, median wall time after warm-up (`benchmark/run_benchmark.py` writes CSV and system JSON to `benchmark/results/`)
+**Benchmark**, median wall time after warm-up (CSV and system JSON in [benchmark/results/](benchmark/results/))
 
 | Scenario | Objects | Rules mode | LLM mode | LLM stage split |
 |---|---|---|---|---|
@@ -233,16 +241,18 @@ Qwen3-8B token generation. A remembered workflow skips the planner. Peak RSS was
 **Caveats**
 * The 30 planner queries and 50 guardrail prompts were written by the team that wrote the rules.
   Treat 100 % as a regression baseline, not as proof of generalisation. An independent user-sourced
-  query set is still open.
+  query set is still open (STORY_MAP).
 * All models are interim models (section 5). Counts and classes show the wiring and latency, not
   biological accuracy.
 
-`python tools/ui_screenshots.py` (server running) walks the UI flow with Playwright and writes screenshots
-to `var/screenshots/`.
+Screenshots of the end-to-end flow (channel HITL, approval, result with COCO export, refusal, audit,
+skills, metrics dashboard, guide) are in [docs/screenshots/](docs/screenshots/). Files prefixed `rules_`
+are rules mode and `llm_` are LLM mode. `rules_09` shows a calcium time-lapse result and `rules_10` a DICOM WSI
+classified after StarDist segmentation.
 
 ## 7. Adding a skill
 
-1. Create `skills/<name>/SKILL.md` (ADK Skills frontmatter: `name`, `description`, `metadata.category`).
+1. Create `skills/<name>/SKILL.md` (ADK Skills frontmatter: `name`, `description`, `metadata.tickets`).
 2. Add `references/contract.json`: entrypoint, typed input/output ports, a JSON-schema `params`, `fallbacks`.
 3. Add `scripts/<file>.py` with `run(inputs, params, ctx) -> {port: payload}`. Raise `SkillError` for recoverable failures.
 4. Restart. The planner, validator, executor and UI pick the skill up automatically.
@@ -250,7 +260,7 @@ to `var/screenshots/`.
 ## 8. Security notes
 
 * Binds to `127.0.0.1`; single user; no authentication. Put an authenticating reverse proxy in front before exposing it.
-* Layered input guardrails L0-L3, a tool allow-list, plan validation, path confinement, upload limits, CSP and security headers (see the user guide, application flow).
+* Layered input guardrails L0-L3, a tool allow-list, plan validation, path confinement, upload limits, CSP and security headers (see HLD section 7).
 * LLM agents can only read skill docs. Execution happens only through the validated plan.
 * The audit log stores hashes of user text, not the raw text. PHI-like patterns are redacted before any model sees them.
 
@@ -262,5 +272,5 @@ skills/                 14 agent skills (SKILL.md + contract + script)
 ui/                     React 18 + Vite 6 + TypeScript + Chart.js (HLS AI Suite layout)
 tests/  eval/  benchmark/  tools/   quality, accuracy, performance, UI automation
 deploy/                 Dockerfile, docker-compose.yaml (profile "metrics" = HLS metrics-collector)
-docs/user-guide/        user guide and architecture diagrams
+docs/                   HLD, LLD, story map, screenshots
 ```

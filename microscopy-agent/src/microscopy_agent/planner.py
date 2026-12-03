@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Intent understanding + pipeline planning.
 
 Two planners share one contract (`PipelinePlan`) and one validator:
@@ -41,6 +39,8 @@ _STRONG_MEASURE = r"\b(measur\w*|morpholog\w*|areas?|perimeter|eccentricity|circ
 _DESCRIBE = r"\b(describe|what do you see|look like|summari[sz]e the image|what(?:'s| is) in (?:this|the) image)\b"
 _DOMAIN = r"\b(cells?|nucle\w*|tissue|microscop\w*|image|slide|channels?|fluoresc\w*|ome|zarr|tiff?|stain\w*|organoid|well|plate|imaging)\b"
 _BACKEND = r"\b(rf-?detr|classical|watershed|geti|star-?dist)\b"
+_SEG_BACKEND = r"\b(micro-?sam|sam|segment[- ]anything)\b"
+_CLS_BACKEND = r"\b(res-?net(?:-?18)?|blood-?mnist|blood[- ](?:smears?|films?|cells?)|white blood cells?|leukocytes?|wbcs?)\b"
 _MARKER = re.compile(r"^(?=.*[A-Z0-9])[A-Za-z0-9][A-Za-z0-9\-+]*$")
 _CHAN_LIST = re.compile(r"\bchannels?\s*[:=]?\s*((?:[\w\-+]+\s*(?:,|and|\s)\s*){0,2}[\w\-+]+)", re.I)
 
@@ -65,6 +65,47 @@ def _channels_from_text(text: str) -> dict[str, Any] | None:
     return {"strategy": "rgb", "channels": chans}
 
 
+_EXPORT = re.compile(r"\bexport(?:ing|s)?\b[^.;?!]*", re.I)
+_EXPORT_CLASS = re.compile(
+    r"\b(?:(regulatory|cytotoxic|helper)\s+)?(t|b|dendritic|epithelial|endothelial|stromal|immune|small)[- ]cells?\b"
+    r"|\b(macrophage|lymphocyte|myeloid|structural|proliferating|elongated|cluster|marker[- ]negative)s?\b", re.I)
+_EXPORT_MARKER = re.compile(r"(?<![\w-])([A-Z][A-Za-z0-9\-+]*[A-Z0-9][A-Za-z0-9\-+]*)(?![\w-])")
+_EXPORT_NOT_MARKER = {"COCO", "GETI", "CSV", "OME", "TIFF", "TIF", "JSON", "ZIP", "PNG", "RGB", "AND", "ONLY", "HCI"}
+_EXPORT_ATTR = {"lineage": r"lineages?", "positive_markers": r"(?:positive\s+)?markers?", "states": r"states?",
+                "ambiguous": r"ambigu\w*", "score": r"scores?|confidences?",
+                "measurements": r"measurements?|morpholog\w*|features?|areas?|intensit\w*"}
+
+
+def export_spec(text: str) -> tuple[dict[str, list[Any]] | None, str]:
+    """Dataset-export filter from an explicit "export ..." clause (ITEP-96791/96792).
+
+    "export only T cells and macrophages with channels DAPI and CD3, include lineage and measurements"
+    -> {"classes": ["t cell", "macrophage"], "channels": ["DAPI", "CD3"], "attributes": ["lineage", "measurements"]}
+    Returns the spec and the text without the clause (export channels are not the models' channel mapping).
+    """
+    m = _EXPORT.search(text)
+    if not m:
+        return None, text
+    clause = m.group(0)
+    classes: list[str] = []
+    for c in _EXPORT_CLASS.finditer(clause):
+        name = (f"{c.group(1) + ' ' if c.group(1) else ''}{c.group(2)} cell" if c.group(2) else c.group(3)).lower()
+        name = name.replace("marker negative", "marker-negative")
+        if name not in classes:
+            classes.append(name)
+    chans: list[Any] = []
+    num = re.search(r"\bchannels?\s+((?:\d+\s*(?:,|and|\s)\s*)*\d+)\b", clause, re.I)
+    if num:
+        chans += [int(d) for d in re.findall(r"\d+", num.group(1))]
+    for tok in _EXPORT_MARKER.findall(clause):
+        if tok.upper() not in _EXPORT_NOT_MARKER and tok not in chans:
+            chans.append(tok)
+    attrs = [k for k, pat in _EXPORT_ATTR.items()
+             if re.search(rf"\b(?:with|include|including|plus|and|add)\b[^.;]*\b(?:{pat})\b", clause, re.I)]
+    spec = {k: v for k, v in (("classes", classes), ("channels", chans), ("attributes", attrs)) if v}
+    return (spec or None), (text[: m.start()] + text[m.end():])
+
+
 _NEGATION = re.compile(
     r"\b(?:skip(?:ping)?|without|exclude|excluding|omit(?:ting)?|no need (?:for|to)|"
     r"(?:don'?t|do not)\s+(?:measure|compute|calculate|include|run|do|need|want))\b[^,.;]*",
@@ -73,6 +114,7 @@ _NEGATION = re.compile(
 
 
 def rule_intent(text: str) -> IntentSpec:
+    export, text_wo_export = export_spec(text)
     t = text.lower()
     negated = " ".join(m.group(0) for m in _NEGATION.finditer(t))
     t = _NEGATION.sub(" ", t)
@@ -116,9 +158,12 @@ def rule_intent(text: str) -> IntentSpec:
         wants_measurements=(hits["measure"] or task == "full_analysis") and task != "calcium",
         monolithic=monolithic,
         skip_measurements=skip_measure,
-        channel_mapping=_channels_from_text(text),
+        channel_mapping=_channels_from_text(text_wo_export),
         detection_backend=det_backend,
+        segmentation_backend="microsam" if re.search(_SEG_BACKEND, t) else None,
+        classification_backend="resnet" if re.search(_CLS_BACKEND, t) else None,
         describe_image=bool(re.search(_DESCRIBE, t)),
+        export=export,
         confidence=0.6 if task_hits or hits["inspect"] or hits["calcium"] else 0.4,
         reason="keyword rules",
         source="rules",
@@ -128,6 +173,10 @@ def rule_intent(text: str) -> IntentSpec:
 # --------------------------------------------------------------------------- #
 # Rule planner (goal skills + backward chaining)
 # --------------------------------------------------------------------------- #
+_NODE_ID = {"cell-detection": "detect", "cell-segmentation": "segment", "cell-classification": "classify",
+            "morphology-measure": "measure", "results-report": "report", "image-inspect": "inspect",
+            "calcium-traces": "calcium", "stardist-segmentation": "stardist", "opencv-preprocess": "preprocess"}
+
 GOALS: dict[str, list[str]] = {
     "count": ["cell-detection", "results-report"],
     "detect": ["cell-detection", "results-report"],
@@ -149,8 +198,22 @@ def _apply_params(plan: PipelinePlan, intent: IntentSpec, tile_size: int | None 
                 n.params["tile_size"] = tile_size
         elif n.skill == "cell-detection" and intent.detection_backend and intent.detection_backend != "stardist":
             n.params["backend"] = intent.detection_backend
+        elif n.skill == "cell-segmentation" and intent.segmentation_backend:
+            n.params["backend"] = intent.segmentation_backend
+        elif n.skill == "cell-classification" and intent.classification_backend:
+            n.params["backend"] = intent.classification_backend
+        elif n.skill == "geti-hci-dag":
+            for k in ("segmentation_backend", "classification_backend"):
+                if getattr(intent, k):
+                    n.params[k] = getattr(intent, k)
+        elif n.skill == "calcium-traces" and intent.detection_backend == "stardist":
+            n.params["roi_backend"] = "stardist"
         elif n.skill == "image-inspect" and intent.describe_image:
             n.params["describe"] = True
+        elif n.skill == "results-report" and intent.export:
+            for k, v in intent.export.items():
+                if v:
+                    n.params[f"export_{k}"] = list(v)
 
 
 def compose(intent: IntentSpec, registry: SkillRegistry, fmt: str | None, tile_size: int | None = None) -> PipelinePlan:
@@ -160,8 +223,9 @@ def compose(intent: IntentSpec, registry: SkillRegistry, fmt: str | None, tile_s
         params: dict[str, Any] = {"measure": True}
         if intent.channel_mapping:
             params["channel_mapping"] = intent.channel_mapping
-        if intent.detection_backend:
-            params["detection_backend"] = intent.detection_backend
+        for k in ("detection_backend", "segmentation_backend", "classification_backend"):
+            if getattr(intent, k):
+                params[k] = getattr(intent, k)
         return PipelinePlan(
             name="geti-hci-dag",
             description="Monolithic Geti HCI DAG skill",
@@ -178,10 +242,7 @@ def compose(intent: IntentSpec, registry: SkillRegistry, fmt: str | None, tile_s
     nodes = []
     for g in goals:
         spec = registry.get(g)
-        nid = {"cell-detection": "detect", "cell-segmentation": "segment", "cell-classification": "classify",
-               "morphology-measure": "measure", "results-report": "report", "image-inspect": "inspect",
-               "calcium-traces": "calcium", "stardist-segmentation": "stardist"}.get(g, g)
-        nodes.append(PlanNode(id=nid, skill=spec.name))
+        nodes.append(PlanNode(id=_NODE_ID.get(g, g), skill=spec.name))
     plan = PipelinePlan(name=intent.task, description=f"Composed for '{intent.task}'", source="rules", nodes=nodes)
     plan = repair(plan, registry, fmt)
     _apply_params(plan, intent, tile_size)
@@ -195,8 +256,10 @@ def hci_dag_plan(
     tile_size: int = 640,
     detection_backend: str = "auto",
     measure: bool = True,
+    segmentation_backend: str = "auto",
+    classification_backend: str = "auto",
 ) -> PipelinePlan:
-    """Fixed HCI DAG used inside the geti-hci-dag composite skill."""
+    """Fixed ITEP-96794 DAG used inside the geti-hci-dag composite skill."""
     intent = IntentSpec(
         task="full_analysis" if measure else "classify",
         wants_measurements=measure,
@@ -205,6 +268,12 @@ def hci_dag_plan(
         source="rules",
     )
     plan = compose(intent, registry, image_format, tile_size=tile_size)
+    # otsu / markers / morphology are not intent values: set them on the nodes directly
+    for n in plan.nodes:
+        if n.skill == "cell-segmentation" and segmentation_backend != "auto":
+            n.params["backend"] = segmentation_backend
+        elif n.skill == "cell-classification" and classification_backend != "auto":
+            n.params["backend"] = classification_backend
     plan.name, plan.source = "geti-hci-dag", "template"
     return plan
 
@@ -212,14 +281,10 @@ def hci_dag_plan(
 # --------------------------------------------------------------------------- #
 # LLM planner prompt / parsing (used by agents.py)
 # --------------------------------------------------------------------------- #
+# Compact reply: skill names in order + only user-requested params. Ports are wired by type in
+# `validator.repair`, so the LLM never writes ids/inputs (decode time is the dominant planning cost).
 PLAN_SCHEMA_HINT = {
-    "name": "short-name",
-    "description": "one sentence",
-    "nodes": [
-        {"id": "reader", "skill": "<reader for the image format>", "params": {}},
-        {"id": "preprocess", "skill": "opencv-preprocess", "params": {}},
-        {"id": "report", "skill": "results-report", "params": {}},
-    ],
+    "steps": ["<reader for the image format>", "opencv-preprocess", "<model steps>", "results-report"],
 }
 
 PLANNER_INSTRUCTION = """You are the pipeline planner of an Intel microscopy cellular-analysis assistant.
@@ -229,14 +294,18 @@ Rules:
 - Use ONLY skills from the catalog. Never invent skills or params; only set params listed for that skill.
 - List steps in execution order: reader -> opencv-preprocess -> model steps -> measurement -> report.
 - Pick the reader whose "formats" contains the image format.
-- Ports are connected automatically by type, so "inputs" may be omitted.
+- Ports are connected automatically by type: list skill names only, never ids or inputs.
+- A rules draft is given: keep it unless the request needs different skills or params.
 - End with results-report for analysis, or image-inspect for metadata/channel/description questions.
+  Exception: calcium-traces writes its own report; a calcium plan is reader -> calcium-traces only.
 - Use geti-hci-dag only when the user asks for the standard / Geti HCI pipeline.
 - User-named channels go in opencv-preprocess.params.channel_mapping; set describe=true on image-inspect when asked.
 - Set ONLY params the user explicitly asked for; leave all others out (defaults are automatic).
 - Do not choose channels yourself unless the user named them; the app asks the user.
 - Only if a skill's params are unclear, call load_skill once; otherwise answer directly.
-Reply with ONE JSON object only, no prose:
+Reply with ONE JSON object only, no prose. Normally the reply is ONLY {"steps": [...]}.
+Add "params": {"<skill>": {"<param>": value}} only for a value the user typed in the request; never write a default
+(the =value in the catalog), never fill params the user did not mention (every output token costs latency):
 {schema}
 
 Skill catalog (in = input ports, ? = optional):
@@ -250,12 +319,16 @@ def planner_instruction(registry: SkillRegistry) -> str:
     )
 
 
-def planner_request(text: str, intent: IntentSpec, fmt: str, image_info: dict[str, Any], errors: list[str]) -> str:
-    msg = {
+def planner_request(
+    text: str, intent: IntentSpec, fmt: str, image_info: dict[str, Any], errors: list[str], draft: list[str] | None = None
+) -> str:
+    msg: dict[str, Any] = {
         "user_request": text,
         "intent": intent.model_dump(exclude={"source", "confidence", "reason"}),
         "image": {"format": fmt, **image_info},
     }
+    if draft:
+        msg["draft_steps"] = draft
     out = json.dumps(msg)
     if errors:
         out += "\n\nYour previous plan was invalid. Fix these errors and reply with corrected JSON:\n- " + "\n- ".join(
@@ -271,7 +344,26 @@ def _norm_id(raw: Any) -> str:
 
 
 def parse_plan(data: dict[str, Any]) -> PipelinePlan:
-    """Coerce LLM JSON into a PipelinePlan; cosmetic id issues are fixed here, not by another LLM round."""
+    """Coerce LLM JSON into a PipelinePlan; cosmetic id issues are fixed here, not by another LLM round.
+
+    Accepts the compact form `{"steps": [skill, ...], "params": {skill: {...}}}` or full `nodes`.
+    """
+    if isinstance(data.get("steps"), list) and "nodes" not in data:
+        params = data.get("params") if isinstance(data.get("params"), dict) else {}
+        nodes, used = [], set()
+        for s in data["steps"]:
+            skill = s.get("skill") if isinstance(s, dict) else s
+            if not isinstance(skill, str):
+                continue
+            nid = base = _norm_id(_NODE_ID.get(skill, skill))
+            k = 2
+            while nid in used:
+                nid, k = f"{base[:29]}_{k}", k + 1
+            used.add(nid)
+            p = (s.get("params") if isinstance(s, dict) else None) or params.get(skill) or {}
+            nodes.append({"id": nid, "skill": skill, "params": p if isinstance(p, dict) else {}})
+        data = {"name": data.get("name") or "llm-plan", "nodes": nodes,
+                "description": data.get("description") or " -> ".join(n["skill"] for n in nodes)}
     data = {k: v for k, v in data.items() if k in ("name", "description", "nodes", "outputs")}
     nodes = data.get("nodes")
     if isinstance(nodes, list):

@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Platform + application metrics, aligned with the HLS AI Suite metrics-collector contract.
 
 Two sources for platform telemetry, same JSON shape as

@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Metrics: HLS metrics-collector contract, built-in sampler, app KPIs."""
+"""Metrics: HLS metrics-collector contract, built-in sampler, app KPIs (ITEP-96814)."""
 
 from __future__ import annotations
 

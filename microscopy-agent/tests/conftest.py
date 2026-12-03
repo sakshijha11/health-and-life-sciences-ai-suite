@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Test setup: rules mode (no LLM), isolated var dir, synthetic images."""
 
 from __future__ import annotations
@@ -18,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
 
+TONSIL = Path(__file__).resolve().parents[2] / "microscopy_poc" / "sbiad800" / "Tonsil 1.ome.zarr"
 
 
 def _blobs(h: int = 256, w: int = 256, n: int = 24, seed: int = 0) -> np.ndarray:

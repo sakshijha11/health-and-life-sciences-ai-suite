@@ -1,5 +1,3 @@
-// Copyright © 2026 Intel Corporation. All rights reserved.
-// SPDX-License-Identifier: Apache-2.0
 // Thin typed client for server.py. Chat endpoints are POST + Server-Sent Events,
 // which EventSource cannot do, so the SSE stream is parsed from fetch().
 
@@ -59,8 +57,10 @@ export async function* stream(url: string, body: unknown): AsyncGenerator<SseEve
 export const api = {
   health: () => call("GET", "/api/health"),
   skills: () => call<Json[]>("GET", "/api/skills"),
-  newSession: (require_approval: boolean) => call("POST", "/api/sessions", { require_approval }),
+  newSession: (require_approval: boolean, review_results = true) =>
+    call("POST", "/api/sessions", { require_approval, review_results }),
   setApproval: (sid: string, require_approval: boolean) => call("PATCH", `/api/sessions/${sid}`, { require_approval }),
+  setReview: (sid: string, review_results: boolean) => call("PATCH", `/api/sessions/${sid}`, { review_results }),
   upload: (sid: string, file: File) => {
     const fd = new FormData();
     fd.append("file", file);

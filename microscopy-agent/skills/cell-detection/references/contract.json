@@ -2,6 +2,7 @@
   "entrypoint": "scripts/detect.py:run",
   "category": "detection",
   "status": "available",
+  "tickets": ["ITEP-96794"],
   "cost": 2,
   "inputs": {
     "tiles": {"types": ["TileSet"], "required": true, "description": "Preprocessed RGB tiles"}

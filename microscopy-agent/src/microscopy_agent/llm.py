@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Local LLM/VLM access through OpenVINO Model Server (OpenAI-compatible API).
 
 * ADK agents get a `LiteLlm` model (`openai/<model>` + `api_base`).
@@ -57,10 +55,11 @@ def served(model: str) -> bool:
     return enabled() and model in _health["models"]
 
 
-def adk_model(model: str | None = None) -> Any:
+def adk_model(model: str | None = None, max_tokens: int | None = None) -> Any:
     """LiteLlm model object for an ADK `Agent(model=...)`."""
     from google.adk.models.lite_llm import LiteLlm
 
+    extra: dict[str, Any] = {"max_tokens": max_tokens} if max_tokens else {}
     return LiteLlm(
         model=f"openai/{model or SETTINGS.planner_model}",
         api_base=SETTINGS.llm_base_url,
@@ -68,6 +67,7 @@ def adk_model(model: str | None = None) -> Any:
         timeout=SETTINGS.llm_timeout_s,
         temperature=0.0,
         extra_body=_EXTRA_BODY,
+        **extra,
     )
 
 

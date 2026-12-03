@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Download StarDist 2D_versatile_fluo (bioimage.io `fearless-crab`, BSD-3-Clause) and convert it to OpenVINO IR.
 
 OpenVINO reads the TF SavedModel natively, so TensorFlow is not needed. Usage:
@@ -21,7 +19,7 @@ SHA256 = "e4b609e0ef20f4b1daba5d0a508fc8993376cb0302e0b43f7ce3b6af7e9a3176"  # f
 def main() -> int:
     import openvino as ov
 
-    out = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "models" / "stardist")
+    out = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "microscopy_poc" / "output" / "stardist")
     out.mkdir(parents=True, exist_ok=True)
     z = out / "TF_SavedModel.zip"
     if not z.is_file() or hashlib.sha256(z.read_bytes()).hexdigest() != SHA256:

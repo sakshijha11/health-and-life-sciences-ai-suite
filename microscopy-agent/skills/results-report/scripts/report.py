@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Results-report skill: CSV dataframe + overlay PNG + summary JSON + COCO annotations."""
 
 from __future__ import annotations
@@ -74,22 +72,67 @@ def _overlay(ts: TileSet, objs: Detections, draw_masks: bool, max_side: int) -> 
     return img
 
 
-def _coco(ts: TileSet, objs: Detections, image_name: str) -> dict[str, Any]:
-    """COCO instance dataset: polygons from masks, boxes otherwise; importable into Geti.
+DEFAULT_ATTRIBUTES = ("lineage", "positive_markers", "states", "ambiguous")
 
-    Extended: category `supercategory` = lineage parent (immune/lymphocyte, ...), and per-annotation
+
+def _norm_class(s: str) -> str:
+    return re.sub(r"s$", "", re.sub(r"[\s_-]+", " ", str(s).strip().lower()))
+
+
+def select_items(items: list[dict[str, Any]], classes: list[str] | None) -> list[int]:
+    """Indices of items whose label, any lineage level or any state matches one of `classes`."""
+    if not classes:
+        return list(range(len(items)))
+    want = {_norm_class(c) for c in classes}
+    keep = []
+    for i, it in enumerate(items):
+        names = [it.get("label") or "cell", *str(it.get("lineage") or "").split("/"), *it.get("attributes", [])]
+        if want & {_norm_class(n) for n in names if n}:
+            keep.append(i)
+    return keep
+
+
+def resolve_channels(names: list[str], wanted: list[Any] | None) -> tuple[list[int], list[Any]]:
+    """Channel indices for names (case-insensitive) or indices; returns (indices, unmatched)."""
+    if not wanted:
+        return list(range(len(names))), []
+    low = [n.lower() for n in names]
+    idx, bad = [], []
+    for w in wanted:
+        if isinstance(w, int) and not isinstance(w, bool) and 0 <= w < len(names):
+            i = w
+        elif isinstance(w, str) and w.lower() in low:
+            i = low.index(w.lower())
+        elif isinstance(w, str) and w.isdigit() and int(w) < len(names):
+            i = int(w)
+        else:
+            bad.append(w)
+            continue
+        if i not in idx:
+            idx.append(i)
+    return idx, bad
+
+
+def _coco(ts: TileSet, objs: Detections, image_name: str, keep: list[int] | None = None,
+          attributes: tuple[str, ...] = DEFAULT_ATTRIBUTES, features: dict[int, dict[str, Any]] | None = None,
+          export: dict[str, Any] | None = None) -> dict[str, Any]:
+    """COCO instance dataset (ITEP-96791/96792): polygons from masks, boxes otherwise; importable into Geti.
+
+    Extended (96792): category `supercategory` = lineage parent (immune/lymphocyte, ...), and per-annotation
     `attributes` with multi-label state markers (e.g. proliferating), positive markers and ambiguity.
+    `keep` (cell indices) and `attributes` make the export configurable; ids stay 1..n.
     """
-    labels = sorted({it.get("label") or "cell" for it in objs.items}) or ["cell"]
+    items = [(i, objs.items[i]) for i in (keep if keep is not None else range(len(objs.items)))]
+    labels = sorted({it.get("label") or "cell" for _, it in items}) or ["cell"]
     cat = {name: i + 1 for i, name in enumerate(labels)}
     parent = {}
-    for it in objs.items:
+    for _, it in items:
         lab = it.get("label") or "cell"
         lin = it.get("lineage")
         parent.setdefault(lab, lin.rsplit("/", 1)[0] if lin and "/" in lin else (lin or "cell"))
     h, w = ts.rgb.shape[:2]
     anns = []
-    for i, it in enumerate(objs.items):
+    for idx, it in items:
         x1, y1, x2, y2 = (float(v) for v in it["bbox_xyxy_px"])
         seg: list[list[float]] = []
         if "mask_rle" in it:
@@ -98,18 +141,30 @@ def _coco(ts: TileSet, objs: Detections, image_name: str) -> dict[str, Any]:
             contours, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
             seg = [(c.reshape(-1, 2) + [ox, oy]).astype(float).ravel().tolist() for c in contours if len(c) >= 3]
         ann = {
-            "id": i + 1, "image_id": 1, "category_id": cat[it.get("label") or "cell"],
+            "id": len(anns) + 1, "image_id": 1, "category_id": cat[it.get("label") or "cell"],
             "bbox": [x1, y1, x2 - x1, y2 - y1], "area": float(it.get("area_px", (x2 - x1) * (y2 - y1))),
             "segmentation": seg, "iscrowd": 0, "score": it.get("score", it.get("confidence")),
         }
+        attrs: dict[str, Any] = {}
         if "lineage" in it:
-            ann["attributes"] = {
+            full = {
                 "lineage": it["lineage"], "positive_markers": it.get("positive_markers", []),
                 "states": it.get("attributes", []), "ambiguous": bool(it.get("ambiguous")),
             }
+            attrs.update({k: v for k, v in full.items() if k in attributes})
+        if "score" in attributes:
+            attrs["score"] = ann["score"]
+        if "measurements" in attributes and features:
+            attrs.update({k: v for k, v in features.get(idx, {}).items()
+                          if k not in ("instance", "label", "class_id") and isinstance(v, (int, float, str, bool))})
+        if attrs:
+            ann["attributes"] = attrs
         anns.append(ann)
+    info: dict[str, Any] = {"description": f"Microscopy agent export ({objs.model}); research use only"}
+    if export:
+        info["export"] = export
     return {
-        "info": {"description": f"Microscopy agent export ({objs.model}); research use only"},
+        "info": info,
         "images": [{"id": 1, "file_name": image_name, "width": w, "height": h,
                     "source": ts.stack.source.path.name, "channel_mapping": ts.channel_mapping,
                     "raw_dtype": str(ts.stack.data.dtype), "channel_names": ts.stack.channel_names[:64]}],
@@ -122,21 +177,24 @@ _NUCLEAR = re.compile(r"\b(dapi|hoechst|nuc\w*|h3|histone\w*|draq5)\b", re.I)
 RAW_EXPORT_MAX_BYTES = 1 << 30
 
 
-def geti_dataset(out_dir: Path, ts: TileSet, coco: dict[str, Any], stem: str) -> None:
-    """Geti / Datumaro COCO import layout:
+def geti_dataset(out_dir: Path, ts: TileSet, coco: dict[str, Any], stem: str, channels: list[int] | None = None) -> None:
+    """Geti / Datumaro COCO import layout (ITEP-96791/96793):
     annotations/instances_default.json + images/default/<stem>.png (the clean 8-bit view the models saw,
-    same pixel grid as the annotations), plus raw/<stem>.ome.tif with every channel at native bit depth
-    for 16-bit training."""
+    same pixel grid as the annotations), plus raw/<stem>.ome.tif with the selected channels (default all)
+    at native bit depth for 16-bit training."""
     import tifffile
 
     img_name = f"{stem}.png"
     data = dict(coco, images=[dict(coco["images"][0], file_name=img_name)])
-    raw = ts.stack.data
+    chans = channels if channels else list(range(ts.stack.data.shape[0]))
+    raw = ts.stack.data[chans] if len(chans) != ts.stack.data.shape[0] else ts.stack.data
+    names = [ts.stack.channel_names[i] for i in chans] if len(ts.stack.channel_names) >= len(chans) else list(ts.stack.channel_names)
     tif = out_dir / "raw.ome.tif"
     raw_ok = raw.shape[1:] == ts.rgb.shape[:2] and raw.nbytes <= RAW_EXPORT_MAX_BYTES
     if raw_ok:
-        tifffile.imwrite(tif, raw, ome=True, metadata={"axes": "CYX", "Channel": {"Name": list(ts.stack.channel_names)}})
+        tifffile.imwrite(tif, raw, ome=True, metadata={"axes": "CYX", "Channel": {"Name": names}})
         data["images"][0]["raw_file"] = f"raw/{stem}.ome.tif"
+        data["images"][0]["raw_channels"] = names
     with zipfile.ZipFile(out_dir / "geti_dataset.zip", "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("annotations/instances_default.json", json.dumps(data, default=str))
         zf.write(out_dir / "image.png", f"images/default/{img_name}")
@@ -146,8 +204,8 @@ def geti_dataset(out_dir: Path, ts: TileSet, coco: dict[str, Any], stem: str) ->
         zf.writestr("README.txt", (
             "COCO instance dataset exported by the microscopy agent (research use only).\n"
             "Geti: create a detection / instance-segmentation project and import this zip as COCO.\n"
-            "images/default/*.png is the 8-bit view used for annotation; raw/*.ome.tif holds every channel at the "
-            f"native bit depth ({raw.dtype}) on the same pixel grid, for 16-bit training pipelines.\n"
+            "images/default/*.png is the 8-bit view used for annotation; raw/*.ome.tif holds the exported channels at "
+            f"the native bit depth ({raw.dtype}) on the same pixel grid, for 16-bit training pipelines.\n"
             "Labels are model predictions: review them in Geti before training.\n"))
 
 
@@ -235,6 +293,7 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
     out_dir.mkdir(parents=True, exist_ok=True)
 
     rows = [_flatten(it, i) for i, it in enumerate(objs.items)]
+    by_idx: dict[int, dict[str, Any]] = {}
     if meas is not None:
         by_idx = {r["instance"]: r for r in meas.rows}
         for r in rows:
@@ -286,14 +345,37 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
                 pos[mk] = pos.get(mk, 0) + 1
         if pos:
             summary["per_marker"] = pos
-    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     Image.fromarray(ts.rgb).save(out_dir / "image.png")  # clean full-resolution image the annotations refer to
-    coco = _coco(ts, objs, "image.png")
+    # configurable dataset export (ITEP-96791/96792); the CSV / summary above always keep every cell
+    classes = params.get("export_classes") or None
+    keep = select_items(objs.items, classes)
+    chan_idx, bad_chans = resolve_channels(list(ts.stack.channel_names), params.get("export_channels") or None)
+    if not chan_idx:
+        chan_idx = list(range(len(ts.stack.channel_names)))
+    attributes = tuple(params.get("export_attributes") or DEFAULT_ATTRIBUTES)
+    export = None
+    if any(params.get(k) for k in ("export_classes", "export_channels", "export_attributes")):
+        export = {"classes": classes, "exported": len(keep), "of": len(objs.items),
+                  "channels": [ts.stack.channel_names[i] for i in chan_idx], "attributes": list(attributes)}
+        if bad_chans:
+            export["unmatched_channels"] = bad_chans
+        summary["export"] = export
+        checks = summary["quality"]["checks"]
+        if classes and not keep:
+            checks.append({"code": "export_empty", "level": "warn", "message": "No cells matched the export classes "
+                           f"({', '.join(classes)}); the COCO / Geti dataset has no annotations."})
+        if bad_chans:
+            checks.append({"code": "export_channels", "level": "warn", "message": "Export channels not found in "
+                           f"the image and skipped: {', '.join(map(str, bad_chans))}."})
+        if any(c["level"] == "warn" for c in checks) and summary["quality"]["level"] == "ok":
+            summary["quality"]["level"] = "warn"
+    (out_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    coco = _coco(ts, objs, "image.png", keep, attributes, by_idx, export)
     (out_dir / "annotations.coco.json").write_text(json.dumps(coco, default=str), encoding="utf-8")
     files = {"csv": "cells.csv", "overlay": "overlay.png", "summary": "summary.json", "coco": "annotations.coco.json"}
     if params.get("geti_export", True):
         stem = re.sub(r"[^\w\-]+", "_", ts.stack.source.path.name.split(".")[0])[:48] + "_" + ctx.run_dir.name[:8]
-        geti_dataset(out_dir, ts, coco, stem)
+        geti_dataset(out_dir, ts, coco, stem, chan_idx)
         files["geti_dataset"] = "geti_dataset.zip"
     ctx.log("report written", rows=len(rows))
     return {

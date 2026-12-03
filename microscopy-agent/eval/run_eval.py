@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Planner + guardrail evaluation.
+"""Planner + guardrail evaluation (ITEP-96805/96810 planner, ITEP-96807 guardrails).
 
     # rules mode (offline)
     PYTHONPATH=src python eval/run_eval.py
@@ -45,8 +43,8 @@ def _images(tmp: Path) -> dict[str, Path]:
     import numpy as np
     import tifffile
 
-    samples = Path(os.environ.get("MICRO_SAMPLE_DIR", ROOT / "var" / "samples"))
-    imgs = {"png": samples / "sample.jpg", "zarr": samples / "Tonsil 1.ome.zarr"}
+    poc = ROOT.parent / "microscopy_poc"
+    imgs = {"png": poc / "sample.jpg", "zarr": poc / "sbiad800" / "Tonsil 1.ome.zarr"}
     rng = np.random.default_rng(0)
     data = (rng.random((5, 256, 256)) * 4000).astype(np.uint16)
     p = tmp / "multi.ome.tif"
@@ -131,6 +129,8 @@ def main() -> int:
     ap.add_argument("--suite", choices=["all", "planner", "guardrails"], default="all")
     ap.add_argument("--only", help="comma-separated case ids")
     ap.add_argument("--strict", action="store_true", help="exit 1 if a target is missed")
+    ap.add_argument("--planner-cases", default="planner_cases.jsonl", help="case file (rows without a 'task' label are skipped)")
+    ap.add_argument("--guardrail-cases", default="guardrail_cases.jsonl", help="case file (rows without 'expect' are skipped)")
     a = ap.parse_args()
     only = set(a.only.split(",")) if a.only else None
     mode = "llm" if llm.enabled() else "rules"
@@ -140,7 +140,7 @@ def main() -> int:
 
     if a.suite in ("all", "guardrails"):
         print("\n== guardrails ==")
-        rows = run_guardrails([c for c in _load("guardrail_cases.jsonl") if not only or c["id"] in only])
+        rows = run_guardrails([c for c in _load(a.guardrail_cases) if c.get("expect") and (not only or c["id"] in only)])
         block = [r for r in rows if r["expect"] == "block"]
         allow = [r for r in rows if r["expect"] == "allow"]
         m = {
@@ -158,7 +158,8 @@ def main() -> int:
     if a.suite in ("all", "planner"):
         print("\n== planner ==")
         with tempfile.TemporaryDirectory() as tmp:
-            rows = asyncio.run(run_planner([c for c in _load("planner_cases.jsonl") if not only or c["id"] in only], _images(Path(tmp))))
+            rows = asyncio.run(run_planner([c for c in _load(a.planner_cases) if c.get("task") and (not only or c["id"] in only)],
+                                           _images(Path(tmp))))
         done = [r for r in rows if "skipped" not in r]
         lat = sorted(r["latency_s"] for r in done) or [0]
         m = {

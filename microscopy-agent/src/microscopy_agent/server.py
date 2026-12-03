@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """FastAPI service: uploads (L0 guardrails), chat over SSE, HITL resume, artifacts.
 
 Single-user local deployment: binds to 127.0.0.1 by default and serves the
@@ -41,7 +39,8 @@ HITL_NAME = "adk_request_input"
 AGENT_AUTHORS = {"intent_agent", "planner_agent", "reporter_agent"}
 _SID = re.compile(r"^[0-9a-f-]{36}$")
 _RUN = re.compile(r"^[0-9a-f]{12}$")
-_FILE_TYPES = {".png": "image/png", ".csv": "text/csv", ".json": "application/json", ".zip": "application/zip"}
+_FILE_TYPES = {".png": "image/png", ".csv": "text/csv", ".json": "application/json", ".zip": "application/zip",
+               ".webp": "image/webp", ".mp4": "video/mp4"}
 
 _state: dict[str, Any] = {}
 _locks: dict[str, asyncio.Lock] = {}
@@ -152,14 +151,14 @@ async def app_metrics() -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 class SessionIn(BaseModel):
     require_approval: bool = True
+    review_results: bool = False  # ask "are these results acceptable?" after each run (UI turns it on)
 
 
 @app.post("/api/sessions")
 async def create_session(body: SessionIn) -> dict[str, Any]:
-    s = await _runner().session_service.create_session(
-        app_name=APP_NAME, user_id=USER, state={"require_approval": body.require_approval}
-    )
-    return {"id": s.id, "require_approval": body.require_approval}
+    flags = {"require_approval": body.require_approval, "review_results": body.review_results}
+    s = await _runner().session_service.create_session(app_name=APP_NAME, user_id=USER, state=flags)
+    return {"id": s.id, **flags}
 
 
 @app.get("/api/sessions/{sid}")
@@ -169,15 +168,25 @@ async def get_session(sid: str) -> dict[str, Any]:
         "id": s.id,
         "image": _public_image(s.state.get("image")),
         "require_approval": s.state.get("require_approval", True),
+        "review_results": s.state.get("review_results", False),
         "last_run_id": s.state.get("last_run_id"),
         "pending": _pending.get(sid),
     }
 
 
+class SessionPatch(BaseModel):
+    require_approval: bool | None = None
+    review_results: bool | None = None
+
+
 @app.patch("/api/sessions/{sid}")
-async def update_session(sid: str, body: SessionIn) -> dict[str, Any]:
-    await _set_state(sid, {"require_approval": body.require_approval})
-    return {"id": sid, "require_approval": body.require_approval}
+async def update_session(sid: str, body: SessionPatch) -> dict[str, Any]:
+    flags = body.model_dump(exclude_none=True)
+    if flags:
+        await _set_state(sid, flags)
+    s = await _session(sid)
+    return {"id": sid, "require_approval": s.state.get("require_approval", True),
+            "review_results": s.state.get("review_results", False)}
 
 
 @app.post("/api/sessions/{sid}/upload")
@@ -256,7 +265,7 @@ async def _drive(sid: str, msg: types.Content) -> AsyncIterator[dict[str, str]]:
                 out = getattr(ev, "output", None)
                 if isinstance(out, dict) and "type" in out:
                     if out["type"] == "final":
-                        out = {**out, "message": text}
+                        out = {**out, "message": text or out.get("message", "")}
                     yield _sse(out["type"], out)
                     continue
                 for p in parts:
@@ -339,7 +348,10 @@ async def save_workflow(body: WorkflowIn) -> dict[str, Any]:
     errs = validate(plan, registry(), body.image_format)
     if errs:
         raise HTTPException(400, {"errors": errs[:20]})
-    MEMORY.save(body.name, plan, body.description)
+    try:
+        MEMORY.save(body.name, plan, body.description)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
     return {"saved": body.name, "graph": describe(plan)}
 
 

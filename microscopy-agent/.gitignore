@@ -3,10 +3,9 @@ __pycache__/
 .pytest_cache/
 .venv/
 ui/node_modules/
-ui/dist/
-var/
-benchmark/results/
-eval/results/
-models/
+ui/dist/demo/
+var/*
+!var/demo/
+benchmark/results/*.tmp
+docs_bundle.zip
 deploy/metrics/
-deploy/ovms_models/

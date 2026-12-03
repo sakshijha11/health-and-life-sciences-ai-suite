@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """ADK Workflow: guarded request -> intent -> plan -> HITL -> execute -> report.
 
 One dynamic orchestrator node drives child nodes with `ctx.run_node`. Every
@@ -33,7 +31,7 @@ from .executor import RUNS, execute_step, levels, new_run
 from .guardrails import SCOPE_HELP
 from .memory import WorkflowMemory
 from .plan import IntentSpec, PipelinePlan
-from .planner import _apply_params, compose, parse_plan, planner_request, rule_intent
+from .planner import _apply_params, compose, export_spec, parse_plan, planner_request, rule_intent
 from .plugins import AUDIT
 from .ports import CLASSIFIED, DETECTIONS, INSPECTION, INSTANCES, MEASUREMENTS, REPORT, ImageRef, is_compatible
 from .registry import SkillRegistry
@@ -87,7 +85,9 @@ def intent_errors(plan: PipelinePlan, intent: IntentSpec, registry: SkillRegistr
     produced = [t for n in plan.nodes if n.skill in registry.skills for t in registry.get(n.skill).outputs.values()]
     if intent.task in _TASK_SKILL and _TASK_SKILL[intent.task] not in skills:
         errs.append(f"task '{intent.task}' needs the {_TASK_SKILL[intent.task]} skill (input: the uploaded image)")
-    if intent.detection_backend == "stardist" and intent.task != "inspect" and "stardist-segmentation" not in skills:
+    if intent.task == "calcium" and skills & {"cell-detection", "cell-segmentation", "stardist-segmentation", "results-report"}:
+        errs.append("calcium analysis is reader -> calcium-traces only (it writes its own report): remove the other steps")
+    if intent.detection_backend == "stardist" and intent.task not in ("inspect", "calcium") and "stardist-segmentation" not in skills:
         errs.append("user asked for StarDist: use stardist-segmentation (it replaces cell-detection + cell-segmentation)")
     if intent.detection_backend != "stardist" and "stardist-segmentation" in skills:
         errs.append("user did not ask for StarDist: use cell-detection + cell-segmentation instead of stardist-segmentation")
@@ -171,14 +171,23 @@ def build_workflow(registry: SkillRegistry) -> Workflow:
                 data = {k: v for k, v in data.items() if k in IntentSpec.model_fields and k != "source"}
                 intent, note = IntentSpec(**data, source="llm"), "llm"
                 # grounding: facts the user did not state are dropped, explicit ones from the text win
-                low = text.lower()
+                low = export_spec(text)[1].lower()
                 names = [n.lower() for n in ((image or {}).get("info", {}).get("channel_names") or [])]
                 if not _mapping_grounded(intent.channel_mapping, low, names):
                     intent.channel_mapping = None
                 if not re.search(_BACKEND_WORDS, low):
                     intent.detection_backend = None
+                elif rules.detection_backend:  # a backend the user named is a fact of the text, not an LLM guess
+                    intent.detection_backend = rules.detection_backend
+                elif intent.detection_backend == "stardist" and not re.search(r"star-?dist", low):
+                    intent.detection_backend = None  # e.g. "segment with SAM" must not become StarDist
                 if rules.channel_mapping:
                     intent.channel_mapping = rules.channel_mapping
+                # open-model backends (micro-sam, ResNet) are named words in the text: rules only
+                intent.segmentation_backend = rules.segmentation_backend
+                intent.classification_backend = rules.classification_backend
+                # export filters come from the explicit "export ..." clause only (grounded in the text)
+                intent.export = rules.export
                 # the one-step DAG is only used when the user names it explicitly
                 intent.monolithic = rules.monolithic
                 intent.skip_measurements = rules.skip_measurements
@@ -204,8 +213,11 @@ def build_workflow(registry: SkillRegistry) -> Workflow:
         text, image = node_input["text"], node_input["image"]
         intent = IntentSpec(**node_input["intent"])
         fmt = image["format"]
+        if fmt == "video" and intent.task not in ("calcium", "out_of_scope"):
+            # a video is analysed as a fluorescence time-lapse: calcium-traces is the only skill that reads it
+            intent.task = "calcium"
         if intent.task == "calcium" and int(image["info"].get("timepoints") or 1) < 2:
-            return {"type": "plan_error", "error": "Calcium trace analysis needs a time-lapse (multi-frame TIFF / OME-TIFF with a T axis); "
+            return {"type": "plan_error", "error": "Calcium trace analysis needs a time-lapse (multi-frame TIFF / OME-TIFF with a T axis, or an MP4 / AVI video); "
                     f"this {fmt} image has a single time point."}
         attempts: list[dict[str, Any]] = []
         plan: PipelinePlan | None = None
@@ -231,9 +243,26 @@ def build_workflow(registry: SkillRegistry) -> Workflow:
                         for k in ("level", "series"):
                             n.params.pop(k, None)
                     # backend choice is the user's (or auto's) call, not the LLM's
-                    b = n.params.get("backend")
-                    if isinstance(b, str) and re.sub(r"[\s_-]", "", b.lower()) not in squashed:
-                        n.params.pop("backend")
+                    for bk in ("backend", "roi_backend"):
+                        b = n.params.get(bk)
+                        if isinstance(b, str) and re.sub(r"[\s_-]", "", b.lower()) not in squashed:
+                            n.params.pop(bk)
+                    # "how many CD3+ cells?" asks about one marker but still needs the full panel to phenotype
+                    if n.skill == "cell-classification" and "markers" in n.params and not re.search(
+                            r"\b(?:only|just|restrict\w*|limit\w*)\b[^.;]{0,40}\bmarkers?\b|\bmarkers?\b[^.;]{0,40}\bonly\b",
+                            export_spec(text)[1].lower()):
+                        n.params.pop("markers")
+            if p.source != "manual":  # export filters belong to this request, not to a recalled/LLM plan
+                for n in p.nodes:
+                    for k in [k for k in n.params if k.startswith("export_")]:
+                        n.params.pop(k)
+            own = {"calcium": "calcium-traces", "inspect": "image-inspect"}.get(intent.task)
+            if p.source == "llm" and own and any(n.skill == own for n in p.nodes):
+                # calcium-traces / image-inspect are their own deliverable: extra analysis steps are not wanted
+                keep = {n.id for n in p.nodes if n.skill == own or (
+                    n.skill in registry.skills and registry.get(n.skill).category == "reader")}
+                p.nodes = [n for n in p.nodes if n.id in keep]
+                p.outputs = [o for o in p.outputs if o.split(".")[0] in keep]
             p = repair(p, registry, fmt)
             _apply_params(p, intent)
             if not intent.channel_mapping:
@@ -265,7 +294,7 @@ def build_workflow(registry: SkillRegistry) -> Workflow:
                         attempts.append({"source": "memory", "errors": []})
                 except PlanError:
                     pass
-        if plan is None and llm.enabled():
+        if plan is None and llm.enabled() and fmt != "video":  # one possible plan for video: no LLM round needed
             errors: list[str] = []
             must = sorted({s for need in ([] if intent.monolithic else _TASK_NEEDS.get(intent.task, []))
                            for s in _producers(registry, need)})
@@ -273,8 +302,12 @@ def build_workflow(registry: SkillRegistry) -> Workflow:
                 must = [_TASK_SKILL[intent.task]]
             elif intent.detection_backend == "stardist" and must:
                 must = sorted((set(must) - {"cell-detection", "cell-segmentation"}) | {"stardist-segmentation"})
+            try:  # rules draft: the LLM confirms/edits it instead of writing a plan from scratch
+                draft = [n.skill for n in compose(intent, registry, fmt).nodes]
+            except (ValueError, KeyError, PlanError):
+                draft = None
             for i in range(SETTINGS.planner_max_attempts):
-                req = planner_request(text, intent, fmt, image["info"], errors)
+                req = planner_request(text, intent, fmt, image["info"], errors, draft)
                 if must and not errors:
                     req += f"\n\nThis task requires these skills in the plan (plus their upstream steps and results-report): {must}"
                 try:
@@ -333,7 +366,7 @@ def build_workflow(registry: SkillRegistry) -> Workflow:
                 rel = Path(art.out_dir).resolve().relative_to(state.run_dir.resolve())
                 files.update({k: str(rel / v) for k, v in art.files.items()})
         summary["files"] = files
-        if state.status in ("ok", "fallback"):
+        if state.status in ("ok", "fallback") and not node_input.get("defer_memory"):
             MEMORY.remember(IntentSpec(**node_input["intent"]), state.image_ref.format, state.plan, state.duration_s)
         AUDIT.write(_sid(ctx), "pipeline_end", run_id=state.run_id, status=state.status, duration_s=round(state.duration_s, 3))
         RUNS.drop(state.run_id)  # outputs are on disk; free in-memory masks/arrays
@@ -367,6 +400,30 @@ def build_workflow(registry: SkillRegistry) -> Workflow:
         text = f"{text}\n\nResearch use only. Not for clinical diagnosis."
         return {"type": "narrative", "text": text, "source": source}
 
+    # ---------------------------------------------------- results review (HITL 3)
+    @node
+    async def present(ctx: Context, node_input: dict[str, Any]):
+        # a child output, so it is streamed once and replayed (not re-sent) when the review prompt resumes
+        return node_input
+
+    @node
+    async def accept_run(ctx: Context, node_input: dict[str, Any]):
+        if node_input["status"] in ("ok", "fallback"):
+            MEMORY.remember(IntentSpec(**node_input["intent"]), node_input["format"], PipelinePlan(**node_input["plan"]),
+                            node_input["duration_s"])
+        AUDIT.write(_sid(ctx), "review", run_id=node_input["run_id"], accepted=True)
+        return {"type": "review", "accepted": True}
+
+    @node
+    async def screen_feedback(ctx: Context, node_input: dict[str, Any]):
+        # HITL answers bypass the user-message guardrail plugin: screen the free text here
+        from .guardrails import check_input
+
+        dec = await asyncio.to_thread(check_input, f"{node_input['request']}. {node_input['feedback']}")
+        AUDIT.write(_sid(ctx), "review", run_id=node_input["run_id"], accepted=False,
+                    feedback=node_input["feedback"][:300], allowed=dec.allowed, category=dec.category)
+        return {"type": "review", "accepted": False, "allowed": dec.allowed, "message": dec.message}
+
     # ------------------------------------------------------------ orchestrator
     @node(rerun_on_resume=True)
     async def orchestrate(ctx: Context, node_input: Any):
@@ -379,75 +436,119 @@ def build_workflow(registry: SkillRegistry) -> Workflow:
             if not last:
                 yield Event(output={"type": "final", "status": "noop"}, message="There is no completed plan to save yet.")
                 return
-            MEMORY.save(m.group(1), PipelinePlan(**last), description=last.get("description", ""))
+            try:
+                MEMORY.save(m.group(1), PipelinePlan(**last), description=last.get("description", ""))
+            except ValueError as exc:
+                yield Event(output={"type": "final", "status": "noop"}, message=f"Could not save the workflow: {exc}.")
+                return
             yield Event(output={"type": "final", "status": "saved", "name": m.group(1)}, message=f"Saved the last workflow as '{m.group(1)}'.")
             return
 
-        it = await ctx.run_node(understand, {"text": text, "image": image})
-        intent = IntentSpec(**it["intent"])
-        saved = (_RUN_SAVED.search(text) or [None, None])[1]
-        if intent.task == "out_of_scope" and not saved:
-            yield Event(output={"type": "final", "status": "out_of_scope"}, message=SCOPE_HELP)
-            return
-        if not image:
-            yield Event(output={"type": "final", "status": "need_image"},
-                        message="Please upload an image first (OME-Zarr, OME-TIFF, TIFF, DICOM, PNG or JPEG).")
-            return
-
-        planned = await ctx.run_node(
-            make_plan, {"text": text, "intent": it["intent"], "image": image, "saved": saved, "fresh": bool(_REPLAN.search(text))}
-        )
-        if planned["type"] == "plan_error":
-            yield Event(output={"type": "final", "status": "plan_error"}, message=planned["error"])
-            return
-        plan = PipelinePlan(**planned["plan"])
-
-        # HITL 1: channel mapping for >3-channel images
-        info = image.get("info", {})
-        mapped = [n for n in plan.nodes if n.skill in ("opencv-preprocess", "geti-hci-dag")]
-        if mapped and info.get("channels", 0) > 3 and not any(n.params.get("channel_mapping") for n in mapped):
-            suggestion = check_mapping({"channel_mapping": planned.get("suggested_mapping")}, info) or suggest_mapping(info)
-            resp = await ctx.run_node(
-                ask_user,
-                {
-                    "interrupt_id": f"channels-{plan.plan_id}",
-                    "message": f"This image has {info['channels']} channels. Which 1-3 channels should the models see?",
-                    "payload": {"kind": "channel_mapping", "channel_names": info.get("channel_names", []), "suggestion": suggestion},
-                },
-                run_id="channels",
-            )
-            mapping = check_mapping(resp, info) or suggestion
-            for n in mapped:
-                n.params["channel_mapping"] = mapping
-
-        # HITL 2: plan approval (default on in the UI)
-        if ctx.state.get("require_approval"):
-            resp = await ctx.run_node(
-                ask_user,
-                {
-                    "interrupt_id": f"approve-{plan.plan_id}",
-                    "message": f"Run this {len(plan.nodes)}-step pipeline?",
-                    "payload": {"kind": "approval", "graph": describe(plan)},
-                },
-                run_id="approval",
-            )
-            if not (isinstance(resp, dict) and resp.get("approved") is True):
-                yield Event(output={"type": "final", "status": "cancelled"}, message="Cancelled - the pipeline was not run.")
+        original, fresh = text, bool(_REPLAN.search(text))
+        review = bool(ctx.state.get("review_results"))
+        rounds = max(0, SETTINGS.review_max_rounds) if review else 0
+        for rnd in range(rounds + 1):
+            sfx = f"_r{rnd}" if rnd else ""  # explicit run ids must be unique per review round
+            it = await ctx.run_node(understand, {"text": text, "image": image})
+            intent = IntentSpec(**it["intent"])
+            saved = (_RUN_SAVED.search(text) or [None, None])[1] if rnd == 0 else None
+            if intent.task == "out_of_scope" and not saved:
+                yield Event(output={"type": "final", "status": "out_of_scope"}, message=SCOPE_HELP)
+                return
+            if not image:
+                yield Event(output={"type": "final", "status": "need_image"},
+                            message="Please upload an image first (OME-Zarr, OME-TIFF, TIFF, DICOM, PNG or JPEG).")
                 return
 
-        started = await ctx.run_node(start_run, {"plan": plan.model_dump(), "image": image})
-        rid = started["run_id"]
-        for lvl in started["levels"]:
-            await asyncio.gather(
-                *[ctx.run_node(step, {"run_id": rid, "node_id": nid}, run_id=f"s_{nid}", use_sub_branch=True) for nid in lvl]
+            planned = await ctx.run_node(
+                make_plan, {"text": text, "intent": it["intent"], "image": image, "saved": saved, "fresh": fresh}
             )
-        summary = await ctx.run_node(finish_run, {"run_id": rid, "intent": it["intent"]})
-        story = await ctx.run_node(narrate, summary)
-        ctx.state["last_plan"] = plan.model_dump()
-        ctx.state["last_run_id"] = rid
-        yield Event(
-            output={"type": "final", "status": summary["status"], "run_id": rid, "files": summary["files"], "deliverables": summary["deliverables"]},
-            message=story["text"],
-        )
+            if planned["type"] == "plan_error":
+                yield Event(output={"type": "final", "status": "plan_error"}, message=planned["error"])
+                return
+            plan = PipelinePlan(**planned["plan"])
+
+            # HITL 1: channel mapping for >3-channel images (ITEP-96802)
+            info = image.get("info", {})
+            mapped = [n for n in plan.nodes if n.skill in ("opencv-preprocess", "geti-hci-dag")]
+            if mapped and info.get("channels", 0) > 3 and not any(n.params.get("channel_mapping") for n in mapped):
+                suggestion = check_mapping({"channel_mapping": planned.get("suggested_mapping")}, info) or suggest_mapping(info)
+                resp = await ctx.run_node(
+                    ask_user,
+                    {
+                        "interrupt_id": f"channels-{plan.plan_id}",
+                        "message": f"This image has {info['channels']} channels. Which 1-3 channels should the models see?",
+                        "payload": {"kind": "channel_mapping", "channel_names": info.get("channel_names", []), "suggestion": suggestion},
+                    },
+                    run_id=f"channels{sfx}",
+                )
+                mapping = check_mapping(resp, info) or suggestion
+                for n in mapped:
+                    n.params["channel_mapping"] = mapping
+
+            # HITL 2: plan approval (default on in the UI)
+            if ctx.state.get("require_approval"):
+                resp = await ctx.run_node(
+                    ask_user,
+                    {
+                        "interrupt_id": f"approve-{plan.plan_id}",
+                        "message": f"Run this {len(plan.nodes)}-step pipeline?",
+                        "payload": {"kind": "approval", "graph": describe(plan)},
+                    },
+                    run_id=f"approval{sfx}",
+                )
+                if not (isinstance(resp, dict) and resp.get("approved") is True):
+                    yield Event(output={"type": "final", "status": "cancelled"}, message="Cancelled - the pipeline was not run.")
+                    return
+
+            started = await ctx.run_node(start_run, {"plan": plan.model_dump(), "image": image})
+            rid = started["run_id"]
+            for lvl in started["levels"]:
+                await asyncio.gather(
+                    *[ctx.run_node(step, {"run_id": rid, "node_id": nid}, run_id=f"s{sfx}_{nid}", use_sub_branch=True)
+                      for nid in lvl]
+                )
+            ask = rnd < rounds
+            summary = await ctx.run_node(finish_run, {"run_id": rid, "intent": it["intent"], "defer_memory": ask})
+            story = await ctx.run_node(narrate, summary)
+            ctx.state["last_plan"] = plan.model_dump()
+            ctx.state["last_run_id"] = rid
+            final = {"type": "final", "status": summary["status"], "run_id": rid, "files": summary["files"],
+                     "deliverables": summary["deliverables"]}
+            if not ask:
+                yield Event(output=final, message=story["text"])
+                return
+
+            # HITL 3: are the results acceptable? "no" + feedback -> re-plan (ITEP-96812)
+            await ctx.run_node(present, {**final, "message": story["text"]}, run_id=f"present{sfx}")
+            resp = await ctx.run_node(
+                ask_user,
+                {
+                    "interrupt_id": f"review-{plan.plan_id}",
+                    "message": "Are these results acceptable? If not, say what to change and I will re-plan and run again.",
+                    "payload": {"kind": "review", "run_id": rid, "rounds_left": rounds - rnd},
+                },
+                run_id=f"review{sfx}",
+            )
+            accepted = not isinstance(resp, dict) or resp.get("accepted") is not False
+            if accepted:
+                await ctx.run_node(accept_run, {"status": summary["status"], "intent": it["intent"], "format": image["format"],
+                                                "plan": plan.model_dump(), "duration_s": summary["duration_s"], "run_id": rid},
+                                   run_id=f"accept{sfx}")
+                yield Event(output={"type": "final", "status": "accepted", "run_id": rid},
+                            message="Thanks - results accepted. This workflow will be reused for similar requests.")
+                return
+            feedback = re.sub(r"\s+", " ", str(resp.get("feedback") or "")).strip()[:500]
+            if not feedback:
+                yield Event(output={"type": "final", "status": "rejected", "run_id": rid},
+                            message="Results not accepted. Send a new request describing what you need.")
+                return
+            chk = await ctx.run_node(screen_feedback, {"feedback": feedback, "request": original, "run_id": rid},
+                                     run_id=f"screen{sfx}")
+            if not chk["allowed"]:
+                yield Event(output={"type": "final", "status": "blocked"}, message=chk["message"])
+                return
+            # feedback refines the original request; never reuse the rejected (remembered) plan
+            text, fresh = f"{original}. Change requested after review: {feedback}", True
 
     return Workflow(name="microscopy_workflow", edges=[("START", orchestrate)])

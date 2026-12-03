@@ -2,6 +2,7 @@
   "entrypoint": "scripts/reader.py:run",
   "category": "reader",
   "status": "available",
+  "tickets": ["ITEP-96804"],
   "accepts_formats": ["ome-tiff", "tiff"],
   "cost": 1,
   "inputs": {

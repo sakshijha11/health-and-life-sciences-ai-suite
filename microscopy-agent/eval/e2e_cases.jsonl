@@ -32,6 +32,8 @@
 {"id": "SD1", "image": "nuclei.png", "text": "segment the nuclei with StarDist", "expect": {"skills": ["stardist-segmentation"], "skills_not": ["cell-detection"], "count_tol": 0.05, "f1": 0.95, "area_err": 0.2, "message_re": "StarDist"}}
 {"id": "SD2", "image": "touching.png", "text": "count the nuclei using stardist", "expect": {"skills": ["stardist-segmentation"], "count_tol": 0.1, "f1": 0.9}}
 {"id": "SD3", "image": "multiplex.ome.tif", "text": "classify the cells, use stardist for segmentation", "expect": {"skills": ["stardist-segmentation", "cell-classification"], "mode": "markers", "f1": 0.95, "phenotype_acc": 0.9}}
+{"id": "SD4", "image": "multiplex.ome.zarr", "text": "count the cells using stardist", "expect": {"skills": ["ome-zarr-reader", "stardist-segmentation"], "skills_not": ["cell-detection"], "count_tol": 0.1, "f1": 0.9}}
+{"id": "EX1", "image": "multiplex.ome.tif", "text": "classify the cells and export only T cells with channels DAPI and CD3 including lineage and measurements", "expect": {"skills": ["cell-classification", "results-report"], "mode": "markers", "f1": 0.9, "export": {"category_re": "T cell", "channels": ["DAPI", "CD3"], "attributes": ["lineage", "measurements"]}}}
 {"id": "E01", "image": "empty.png", "text": "count the cells", "expect": {"count_max": 0, "warnings": ["no_objects"], "quality": "poor"}}
 {"id": "E02", "image": "noise.png", "text": "count the cells", "expect": {"quality": "poor", "warnings": ["no_structure"], "message_re": "(?i)noise"}}
 {"id": "N08", "image": "nuclei.png", "text": "describe this image", "expect": {"skills": ["image-inspect"]}, "expect_llm": {"message_re": "(?i)(dots|nucle|cells|fluoresc|spots|circular)"}}
@@ -45,3 +47,6 @@
 {"id": "N07", "image": "nuclei.png", "text": "analyse it", "expect": {"count_tol": 0.1, "f1": 0.9}}
 {"id": "M07", "image": "multiplex.ome.tif", "text": "how many CD3+ cells are there?", "expect": {"mode": "markers", "phenotype_acc": 0.9}}
 {"id": "M08", "image": "multiplex.ome.tif", "text": "how many cells are proliferating?", "expect": {"mode": "markers", "state_acc": 0.9}}
+{"id": "V01", "image": "calcium.mp4", "text": "analyse the calcium activity in this video", "expect": {"skills": ["calcium-traces"], "skills_not": ["cell-detection"], "f1": 0.85, "active_acc": 0.9, "event_f1": 0.8, "message_re": "active"}}
+{"id": "V02", "image": "calcium.mp4", "text": "find the firing cells using stardist", "expect": {"skills": ["calcium-traces"], "f1": 0.85, "active_acc": 0.85, "event_f1": 0.8}}
+{"id": "V03", "image": "calcium.mp4", "text": "count the cells", "expect": {"skills": ["calcium-traces"], "skills_not": ["cell-detection", "results-report"], "f1": 0.85}}

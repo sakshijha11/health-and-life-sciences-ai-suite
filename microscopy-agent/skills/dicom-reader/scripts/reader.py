@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""DICOM microscopy reader skill."""
+"""DICOM microscopy reader skill (ITEP-96790)."""
 
 from __future__ import annotations
 

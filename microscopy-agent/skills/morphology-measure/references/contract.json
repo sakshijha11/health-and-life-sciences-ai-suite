@@ -2,6 +2,7 @@
   "entrypoint": "scripts/measure.py:run",
   "category": "measurement",
   "status": "available",
+  "tickets": ["ITEP-96801"],
   "cost": 1,
   "inputs": {
     "tiles": {"types": ["TileSet"], "required": true, "description": "Preprocessed image (+ raw stack)"},

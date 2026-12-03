@@ -1,12 +1,12 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Cell-classification skill (interim; Geti ResNet swap-in).
+"""Cell-classification skill (interim; Geti ResNet swap-in, ITEP-96798).
 
 Interim backends, both transparent and documented in the output:
 * markers    - phenotype from marker positivity on the raw stack (CD3 -> T cell, CD20 -> B cell, ...).
                Used automatically when the image has named marker channels. Multi-label attributes
-               (e.g. Ki-67+ = proliferating) and a lineage hierarchy are kept per cell.
+               (e.g. Ki-67+ = proliferating) and a lineage hierarchy are kept per cell (ITEP-96792).
 * morphology - shape classes only (small-cell / cell / elongated / cluster). These are NOT cell types.
+* resnet     - open ResNet-18 trained on BloodMNIST (8 blood-cell types, tools/train_resnet_bloodmnist.py) on a
+               square context crop around each cell. Blood smears only; never chosen automatically.
 """
 
 from __future__ import annotations
@@ -58,6 +58,36 @@ PHENOTYPES: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [
 ]
 ATTRIBUTES = {"KI67": "proliferating"}  # state markers: multi-label, do not decide the lineage
 NEGATIVE = "Marker-negative"
+UNKNOWN = "unknown"
+
+
+def resnet_predict(rgb: np.ndarray, boxes: list[list[float]], entry: models.ModelEntry) -> tuple[list[str], np.ndarray]:
+    """Labels and softmax probabilities [N, C] for square context crops around each box.
+
+    BloodMNIST images are whole single-cell crops with the surrounding smear, so the crop is a square of
+    `crop_scale` x the longest box side, unmasked, resized to the IR input size.
+    """
+    import cv2
+
+    cm, info = models.compiled(str(entry.path), "CPU")
+    labels = models.labels_from_info(info)
+    mean, scale = models.norm_from_info(info)
+    side = int(cm.inputs[0].get_partial_shape()[2].get_length())
+    k = float(entry.extra.get("crop_scale", 1.5))
+    pad = max(side, int(k * max([max(b[2] - b[0], b[3] - b[1]) for b in boxes], default=0)))
+    padded = cv2.copyMakeBorder(rgb, pad, pad, pad, pad, cv2.BORDER_REFLECT)
+    crops = np.empty((len(boxes), side, side, 3), np.float32)
+    for i, (x1, y1, x2, y2) in enumerate(boxes):
+        half = max(4.0, k * max(x2 - x1, y2 - y1) / 2)
+        x0, y0 = int(round((x1 + x2) / 2 + pad - half)), int(round((y1 + y2) / 2 + pad - half))
+        n = max(2, int(round(2 * half)))
+        crops[i] = cv2.resize(padded[y0 : y0 + n, x0 : x0 + n], (side, side), interpolation=cv2.INTER_AREA)
+    x = ((crops - mean) / scale).transpose(0, 3, 1, 2)
+    if not len(x):
+        return labels, np.zeros((0, len(labels)), np.float32)
+    logits = np.concatenate([cm(x[b : b + 256])[0] for b in range(0, len(x), 256)])
+    e = np.exp(logits - logits.max(1, keepdims=True))
+    return labels, e / e.sum(1, keepdims=True)
 
 
 def _norm(name: str) -> str:
@@ -151,6 +181,12 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
         if backend == "geti_resnet":
             raise SkillUnavailable("Geti ResNet classifier pending (models.yaml classifier.geti_resnet)")
         ctx.log("configured classifier found but adapter pending; using interim rules")
+    resnet = None
+    if backend == "resnet":
+        resnet = models.resolve("classifier", "resnet18_bloodmnist")
+        if resnet is None:
+            raise SkillUnavailable("ResNet-18 BloodMNIST IR not found (run tools/train_resnet_bloodmnist.py; "
+                                   "models.yaml classifier.resnet18_bloodmnist)")
 
     names = ts.stack.channel_names
     found = marker_channels(names)
@@ -159,7 +195,7 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
         found = {k: v for k, v in found.items() if k in wanted or _norm(names[v]) in wanted}
     if backend == "markers" and not found:
         raise SkillUnavailable(f"no known marker channels among {names[:12]}; use backend 'morphology'")
-    mode = "markers" if backend in ("auto", "markers") and found else "morphology"
+    mode = "resnet" if resnet else "markers" if backend in ("auto", "markers") and found else "morphology"
 
     small = int(params.get("small_area_px", 150))
     cluster = int(params.get("cluster_area_px", 1500))
@@ -206,6 +242,20 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
         defs[NEGATIVE] = "no informative lineage marker above its threshold"
         info["definitions"] = {k: v for k, v in defs.items() if k in classes.values()}
         info["attributes"] = {ATTRIBUTES[m]: f"{names[found[m]]}+" for m in found if m in ATTRIBUTES}
+    elif mode == "resnet":
+        labels, probs = resnet_predict(ts.rgb, [f[0]["bbox_xyxy_px"] for f in feats], resnet)
+        min_score = float(resnet.extra.get("min_score", 0.5))
+        classes = {str(i): lab for i, lab in enumerate([*labels, UNKNOWN])}
+        for f, p in zip(feats, probs):
+            top = int(p.argmax())
+            ok = float(p[top]) >= min_score
+            f[0]["_resnet"] = (labels[top] if ok else UNKNOWN, top if ok else len(labels), round(float(p[top]), 4),
+                               {labels[j]: round(float(p[j]), 4) for j in np.argsort(-p)[:3]})
+        info["definitions"] = {UNKNOWN: f"top probability < {min_score} (not one of the {len(labels)} BloodMNIST "
+                                        "classes, e.g. a mature red cell, or out of domain)"}
+        info["note"] = ("ResNet-18 trained on MedMNIST BloodMNIST (stained peripheral blood smear single-cell crops, "
+                        "CC BY 4.0). Valid for blood smears only; research use, not a diagnostic device.")
+        info["min_score"] = min_score
     else:
         classes = dict(MORPH_CLASSES)
         info["definitions"] = {k: v.format(small=small, cluster=cluster) for k, v in MORPH_DEFS.items()}
@@ -220,6 +270,9 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
             extra = {"lineage": "/".join(path), "positive_markers": [names[found[m]] for m in pos],
                      "attributes": attrs, "ambiguous": amb}
             cid = cid_of[lab]
+        elif mode == "resnet":
+            lab, cid, score, top3 = it.pop("_resnet")
+            extra = {"top3": top3}
         else:
             lab, cid, score = _morph_label(area, fill, aspect, small, cluster)
             extra = {}
@@ -239,7 +292,8 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
                 "raw_dtype": str(raw.dtype),
             },
         })
-    model = "marker-rules (interim)" if mode == "markers" else "morphology-rules (interim)"
+    model = {"markers": "marker-rules (interim)", "morphology": "morphology-rules (interim)",
+             "resnet": "resnet18-bloodmnist (OpenVINO)"}[mode]
     ctx.log("classified", count=len(items), mode=mode, markers=list(found))
     return {
         "classified": ClassifiedInstances(

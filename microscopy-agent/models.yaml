@@ -1,7 +1,5 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 # Model registry: the single swap point between interim and production models.
-# Paths are relative to microscopy-agent/. Override any entry with an env var
+# Paths are relative to microscopy_app/. Override any entry with an env var
 # MICRO_MODEL_<SECTION>_<NAME>=<path to OpenVINO IR .xml> (upper-case).
 #
 # Geti exports OpenVINO IR FP16 with embedded pre/post-processing metadata
@@ -9,28 +7,39 @@
 # here and the skills switch backend automatically ("auto" picks the first
 # available entry in the order listed).
 detector:
-  geti_rfdetr:            # Geti domain-trained RF-DETR / RF-DETR-Seg
+  geti_rfdetr:            # Geti domain-trained RF-DETR / RF-DETR-Seg (ITEP-96794)
     path: null
     kind: geti
   rfdetr_coco:            # interim COCO-pretrained RF-DETR base, IR FP16 [1,3,560,560]
-    path: models/rfdetr-base_ov.xml
+    path: ../microscopy_poc/output/rfdetr-base_ov.xml
     kind: detr
     auto: false           # COCO classes are not cells: selectable, never auto
 segmenter:
-  geti_sam:               # Geti SAM
+  geti_sam:               # ITEP-96797
     path: null
     kind: geti
-  maskrcnn_swint:         # Mask R-CNN Swin-T
+  maskrcnn_swint:         # ITEP-96796
     path: null
     kind: maskrcnn
-  stardist_fluo:          # bioimage.io fearless-crab (BSD-3), tools/convert_stardist.py
-    path: models/stardist/stardist_fluo_ov.xml
+  microsam_vitb_lm:       # ITEP-96797 open stand-in: micro-sam vit_b_lm (bioimage.io diplomatic-bug, CC-BY-4.0),
+                          # tools/convert_microsam.py; encoder IR here, *_decoder.xml next to it
+    path: ../microscopy_poc/output/microsam/microsam_vitb_lm_encoder.xml
+    kind: sam_box
+    auto: false           # selectable ("segment with SAM"); otsu stays the fast default
+  stardist_fluo:          # ITEP-96800: bioimage.io fearless-crab (BSD-3), tools/convert_stardist.py
+    path: ../microscopy_poc/output/stardist/stardist_fluo_ov.xml
     kind: stardist
     auto: false           # used only by the stardist-segmentation skill
     prob_thresh: 0.479071463157368
     nms_thresh: 0.3
 classifier:
-  geti_resnet:            # Geti ResNet classifier
+  geti_resnet:            # ITEP-96798
     path: null
     kind: geti
     labels: []
+  resnet18_bloodmnist:    # ITEP-96798 open stand-in: ResNet-18 trained on MedMNIST BloodMNIST (CC BY 4.0),
+                          # tools/train_resnet_bloodmnist.py; 8 blood-cell classes, labels/mean/scale in rt_info
+    path: ../microscopy_poc/output/resnet_blood/resnet18_bloodmnist_64.xml
+    kind: resnet_cls
+    auto: false           # blood-smear domain only: never auto on fluorescence / tissue
+    min_score: 0.5        # below -> "unknown" (BloodMNIST has no mature red-cell class)

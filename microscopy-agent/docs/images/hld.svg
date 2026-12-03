@@ -1,0 +1,290 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1120" viewBox="0 0 1800 1120" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2b3a55"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1e6fd9"/></marker>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c62828"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a94a6"/></marker>
+    <style>
+      .h1{font-size:28px;font-weight:700;fill:#0b2d5b}
+      .sub{font-size:15px;fill:#44546a}
+      .t{font-size:15px;font-weight:700;fill:#0b2d5b}
+      .t2{font-size:13px;font-weight:700;fill:#0b2d5b}
+      .s{font-size:12.5px;fill:#2f3b4c}
+      .xs{font-size:11.5px;fill:#2f3b4c}
+      .m{font-size:11.5px;fill:#2f3b4c;font-family:Consolas, Menlo, monospace}
+      .lbl{font-size:11.5px;fill:#2b3a55;font-style:italic}
+      .badge{font-size:11px;font-weight:700;fill:#fff}
+      .ln{stroke:#2b3a55;stroke-width:1.8;fill:none}
+      .sse{stroke:#1e6fd9;stroke-width:1.8;fill:none;stroke-dasharray:7 5}
+      .met{stroke:#c62828;stroke-width:1.8;fill:none;stroke-dasharray:3 4}
+      .sto{stroke:#8a94a6;stroke-width:1.6;fill:none;stroke-dasharray:2 4}
+    </style>
+  </defs>
+
+  <rect width="1800" height="1120" fill="#ffffff"/>
+  <text x="20" y="40" class="h1">Microscopy Planner Agent — High-Level Architecture</text>
+  <text x="20" y="66" class="sub">HLS AI Suite sample app · natural-language request + image → planned, validated, human-approved pipeline · all AI on-device (OpenVINO + OVMS)</text>
+
+  <!-- Legend -->
+  <rect x="20" y="95" width="235" height="150" rx="12" fill="#fff" stroke="#c9d2de"/>
+  <text x="34" y="120" class="t2">Legend</text>
+  <path d="M34 142 H84" class="ln" marker-end="url(#a)"/><text x="94" y="146" class="xs">HTTP / in-process call</text>
+  <path d="M34 166 H84" class="sse" marker-end="url(#ab)"/><text x="94" y="170" class="xs">streaming (SSE / LLM)</text>
+  <path d="M34 190 H84" class="met" marker-end="url(#ar)"/><text x="94" y="194" class="xs">metrics</text>
+  <path d="M34 214 H84" class="sto" marker-end="url(#ag)"/><text x="94" y="218" class="xs">storage on device</text>
+  <rect x="200" y="226" width="44" height="14" rx="7" fill="#1e6fd9"/><text x="207" y="237" class="badge">iGPU</text><text x="34" y="238" class="xs">default accelerator</text>
+
+  <!-- Left: clients -->
+  <rect x="20" y="270" width="235" height="190" rx="12" fill="#e3effd" stroke="#1e6fd9" stroke-width="1.5"/>
+  <text x="34" y="296" class="t">Researcher browser</text>
+  <text x="34" y="318" class="s">React 18 / Vite UI</text>
+  <text x="34" y="338" class="s">Chat · Audit · Skills · Metrics</text>
+  <text x="34" y="358" class="s">upload image, ask in English</text>
+  <text x="34" y="378" class="s">HITL cards: channels, approve</text>
+  <text x="34" y="398" class="s">plan graph, KPIs, overlay</text>
+  <text x="34" y="418" class="s">downloads CSV · COCO ·</text>
+  <text x="34" y="438" class="s">geti_dataset.zip</text>
+
+  <rect x="20" y="490" width="235" height="110" rx="12" fill="#fff" stroke="#8a94a6" stroke-dasharray="6 4"/>
+  <text x="34" y="516" class="t2">Other clients</text>
+  <text x="34" y="537" class="s">eval/run_e2e.py (47 cases)</text>
+  <text x="34" y="556" class="s">benchmark/, planner + guard eval</text>
+  <text x="34" y="575" class="s">same REST API (/api)</text>
+
+  <rect x="20" y="630" width="235" height="110" rx="12" fill="#fff" stroke="#8a94a6" stroke-dasharray="6 4"/>
+  <text x="34" y="656" class="t2">Model preparation (once)</text>
+  <text x="34" y="677" class="s">HF weights → OpenVINO IR</text>
+  <text x="34" y="696" class="s">OVMS model repository</text>
+  <text x="34" y="715" class="s">Geti IR → path in models.yaml</text>
+
+  <!-- Edge device boundary -->
+  <rect x="280" y="95" width="1500" height="960" rx="16" fill="#f6f8fb" stroke="#9aa7b8" stroke-width="1.5"/>
+  <text x="296" y="118" class="t2" fill="#44546a">Edge device · Intel® Core™ Ultra 7 165HL (CPU + Arc iGPU) · Ubuntu 24.04 · bare metal or Docker Compose (deploy/)</text>
+
+  <!-- FastAPI -->
+  <rect x="300" y="140" width="265" height="362" rx="12" fill="#e8f0fe" stroke="#3d6fd8" stroke-width="1.8"/>
+  <text x="314" y="166" class="t">FastAPI server :8090</text>
+  <text x="314" y="186" class="xs">server.py · serves built ui/dist</text>
+  <text x="314" y="212" class="m">POST /api/sessions</text>
+  <text x="314" y="232" class="m">POST /upload</text><text x="434" y="232" class="xs">L0 file guard</text>
+  <text x="314" y="252" class="m">POST /messages</text><text x="434" y="252" class="xs">→ SSE stream</text>
+  <text x="314" y="272" class="m">POST /resume</text><text x="434" y="272" class="xs">HITL answer</text>
+  <text x="314" y="292" class="m">GET  /runs/{id}/files</text>
+  <text x="314" y="312" class="m">GET  /audit /skills</text>
+  <text x="314" y="332" class="m">GET  /workflows (CRUD)</text>
+  <text x="314" y="352" class="m">GET  /metrics /platform-info</text>
+  <line x1="314" y1="368" x2="550" y2="368" stroke="#c9d2de"/>
+  <text x="314" y="390" class="s">per-session lock + run slots</text>
+  <text x="314" y="410" class="s">L0: name, magic bytes, size,</text>
+  <text x="314" y="428" class="s">zip-slip / bomb, pixel budget,</text>
+  <text x="314" y="446" class="s">path confinement, header probe</text>
+  <text x="314" y="470" class="s">SSE: intent · plan · input_request</text>
+  <text x="314" y="486" class="s">step · run · narrative · final</text>
+
+  <!-- ADK App -->
+  <rect x="590" y="140" width="765" height="545" rx="14" fill="#f1ecfb" stroke="#5e35b1" stroke-width="1.8"/>
+  <text x="606" y="166" class="t">Google ADK App (google-adk 2.15) · Runner + SqliteSessionService</text>
+  <text x="606" y="186" class="xs">app.py · workflow.py · agents.py · plugins.py</text>
+
+  <!-- plugins -->
+  <text x="606" y="212" class="t2" fill="#b26a00">Plugins (run on every invocation)</text>
+  <rect x="606" y="222" width="178" height="80" rx="10" fill="#fff3e0" stroke="#fb8c00"/>
+  <text x="616" y="242" class="t2">InputGuardrail</text>
+  <text x="616" y="260" class="xs">L1 text rules, PHI redact</text>
+  <text x="616" y="276" class="xs">L2 Qwen3Guard safety</text>
+  <text x="616" y="292" class="xs">L3 scope judge (LLM+rules)</text>
+  <rect x="792" y="222" width="178" height="80" rx="10" fill="#fff3e0" stroke="#fb8c00"/>
+  <text x="802" y="242" class="t2">ToolPolicy</text>
+  <text x="802" y="260" class="xs">skill allow-list</text>
+  <text x="802" y="276" class="xs">read-only load_skill only</text>
+  <text x="802" y="292" class="xs">tool budget, path rules</text>
+  <rect x="978" y="222" width="178" height="80" rx="10" fill="#fff3e0" stroke="#fb8c00"/>
+  <text x="988" y="242" class="t2">AuditMetrics</text>
+  <text x="988" y="260" class="xs">JSONL audit per session</text>
+  <text x="988" y="276" class="xs">LLM latency + tokens</text>
+  <text x="988" y="292" class="xs">prompt stored as hash only</text>
+  <rect x="1164" y="222" width="178" height="80" rx="10" fill="#fff3e0" stroke="#fb8c00"/>
+  <text x="1174" y="242" class="t2">ReflectAndRetry</text>
+  <text x="1174" y="260" class="xs">tool errors reflected</text>
+  <text x="1174" y="276" class="xs">back to the agent</text>
+  <text x="1174" y="292" class="xs">max 2 retries</text>
+
+  <!-- workflow -->
+  <rect x="606" y="316" width="736" height="236" rx="10" fill="#ffffff" stroke="#7e57c2"/>
+  <text x="620" y="338" class="t2" fill="#4527a0">Workflow "microscopy_workflow" · orchestrate node drives child nodes</text>
+  <!-- row 1 -->
+  <rect x="620" y="352" width="165" height="70" rx="10" fill="#ede7f6" stroke="#5e35b1"/>
+  <text x="632" y="373" class="t2">① understand</text>
+  <text x="632" y="391" class="xs">intent_agent (Qwen3-8B)</text>
+  <text x="632" y="407" class="xs">+ rule grounding</text>
+  <rect x="800" y="352" width="165" height="70" rx="10" fill="#ede7f6" stroke="#5e35b1"/>
+  <text x="812" y="373" class="t2">② make_plan</text>
+  <text x="812" y="391" class="xs">memory → planner ×3</text>
+  <text x="812" y="407" class="xs">→ rule composer</text>
+  <rect x="980" y="352" width="165" height="70" rx="10" fill="#e0f2f1" stroke="#00897b"/>
+  <text x="992" y="373" class="t2">③ HITL channels</text>
+  <text x="992" y="391" class="xs">RequestInput if &gt;3 ch</text>
+  <text x="992" y="407" class="xs">suggestion: DAPI + markers</text>
+  <rect x="1160" y="352" width="165" height="70" rx="10" fill="#e0f2f1" stroke="#00897b"/>
+  <text x="1172" y="373" class="t2">④ HITL approval</text>
+  <text x="1172" y="391" class="xs">plan graph shown</text>
+  <text x="1172" y="407" class="xs">nothing runs before OK</text>
+  <path d="M785 387 H798" class="ln" marker-end="url(#a)"/>
+  <path d="M965 387 H978" class="ln" marker-end="url(#a)"/>
+  <path d="M1145 387 H1158" class="ln" marker-end="url(#a)"/>
+  <path d="M1242 422 V440 H702 V458" class="ln" marker-end="url(#a)"/>
+  <!-- row 2 -->
+  <rect x="620" y="460" width="165" height="76" rx="10" fill="#ede7f6" stroke="#5e35b1"/>
+  <text x="632" y="481" class="t2">⑤ start_run</text>
+  <text x="632" y="499" class="xs">re-validate, run_id,</text>
+  <text x="632" y="515" class="xs">DAG levels</text>
+  <rect x="800" y="460" width="165" height="76" rx="10" fill="#ede7f6" stroke="#5e35b1"/>
+  <text x="812" y="481" class="t2">⑥ step × N</text>
+  <text x="812" y="499" class="xs">parallel within a level</text>
+  <text x="812" y="515" class="xs">retry + fallback</text>
+  <rect x="980" y="460" width="165" height="76" rx="10" fill="#ede7f6" stroke="#5e35b1"/>
+  <text x="992" y="481" class="t2">⑦ finish_run</text>
+  <text x="992" y="499" class="xs">summary, files,</text>
+  <text x="992" y="515" class="xs">remember template</text>
+  <rect x="1160" y="460" width="165" height="76" rx="10" fill="#ede7f6" stroke="#5e35b1"/>
+  <text x="1172" y="481" class="t2">⑧ narrate</text>
+  <text x="1172" y="499" class="xs">reporter_agent + exact</text>
+  <text x="1172" y="515" class="xs">numbers, research use</text>
+  <path d="M785 498 H798" class="ln" marker-end="url(#a)"/>
+  <path d="M965 498 H978" class="ln" marker-end="url(#a)"/>
+  <path d="M1145 498 H1158" class="ln" marker-end="url(#a)"/>
+
+  <!-- deterministic core -->
+  <text x="606" y="576" class="t2" fill="#4527a0">Deterministic core ("the LLM proposes, code decides")</text>
+  <rect x="606" y="586" width="178" height="86" rx="10" fill="#fff" stroke="#5e35b1"/>
+  <text x="616" y="606" class="t2">validator + repair</text>
+  <text x="616" y="624" class="xs">port types, cycles, formats,</text>
+  <text x="616" y="640" class="xs">param schema, node limits</text>
+  <text x="616" y="656" class="xs">backward-chain missing steps</text>
+  <rect x="792" y="586" width="178" height="86" rx="10" fill="#fff" stroke="#5e35b1"/>
+  <text x="802" y="606" class="t2">intent check</text>
+  <text x="802" y="624" class="xs">plan must deliver the ask;</text>
+  <text x="802" y="640" class="xs">no model the user did not</text>
+  <text x="802" y="656" class="xs">ask for (e.g. StarDist)</text>
+  <rect x="978" y="586" width="178" height="86" rx="10" fill="#fff" stroke="#5e35b1"/>
+  <text x="988" y="606" class="t2">rules mode</text>
+  <text x="988" y="624" class="xs">rule_intent + compose()</text>
+  <text x="988" y="640" class="xs">used when no LLM or after</text>
+  <text x="988" y="656" class="xs">3 failed LLM attempts</text>
+  <rect x="1164" y="586" width="178" height="86" rx="10" fill="#fff" stroke="#5e35b1"/>
+  <text x="1174" y="606" class="t2">executor</text>
+  <text x="1174" y="624" class="xs">artifact store (no pixels</text>
+  <text x="1174" y="640" class="xs">in events), CPU %, timing,</text>
+  <text x="1174" y="656" class="xs">tile cap, type-mapped out</text>
+
+  <!-- Skills -->
+  <rect x="1380" y="140" width="385" height="545" rx="14" fill="#fff8e1" stroke="#e0a800" stroke-width="1.8"/>
+  <text x="1396" y="166" class="t">Agent skills (14) · skills/&lt;name&gt;/</text>
+  <text x="1396" y="186" class="xs">SKILL.md · references/contract.json · scripts/*.py</text>
+  <text x="1396" y="214" class="t2">Readers → ImageStack</text>
+  <text x="1406" y="233" class="s">ome-tiff-reader · ome-zarr-reader</text>
+  <text x="1406" y="251" class="s">dicom-reader · standard-image-reader</text>
+  <text x="1396" y="279" class="t2">Prepare → TileSet</text>
+  <text x="1406" y="298" class="s">opencv-preprocess (8-bit view, raw kept)</text>
+  <text x="1396" y="326" class="t2">Models → Detections / Instances / Classes</text>
+  <text x="1406" y="345" class="s">cell-detection · cell-segmentation</text>
+  <text x="1406" y="363" class="s">stardist-segmentation · cell-classification</text>
+  <text x="1396" y="391" class="t2">Analyse + report → Report</text>
+  <text x="1406" y="410" class="s">morphology-measure · results-report</text>
+  <text x="1406" y="428" class="s">calcium-traces · image-inspect</text>
+  <text x="1406" y="446" class="s">geti-hci-dag (whole DAG as one skill)</text>
+  <line x1="1396" y1="464" x2="1750" y2="464" stroke="#e8cf7a"/>
+  <text x="1396" y="486" class="t2">Typed ports (contract vocabulary)</text>
+  <text x="1406" y="505" class="xs">ImageRef → ImageStack → TileSet → Detections</text>
+  <text x="1406" y="522" class="xs">→ Instances → ClassifiedInstances</text>
+  <text x="1406" y="539" class="xs">→ MeasurementTable → Report</text>
+  <line x1="1396" y1="556" x2="1750" y2="556" stroke="#e8cf7a"/>
+  <text x="1396" y="578" class="t2">models.yaml · backend: auto</text>
+  <text x="1406" y="597" class="xs">Geti IR slot (RF-DETR, SAM, Mask R-CNN, ResNet)</text>
+  <text x="1406" y="614" class="xs">→ interim model (labelled in every result)</text>
+  <text x="1406" y="631" class="xs">→ classical OpenCV / scikit-image</text>
+  <text x="1396" y="658" class="xs" font-style="italic">New skill = new folder, no code change</text>
+
+  <!-- arrows main -->
+  <path d="M255 330 H298" class="ln" marker-end="url(#a)"/>
+  <text x="258" y="322" class="lbl">/api</text>
+  <path d="M298 380 H257" class="sse" marker-end="url(#ab)"/>
+  <text x="260" y="398" class="lbl">SSE</text>
+  <path d="M255 540 H275 V460 H298" class="ln" marker-end="url(#a)"/>
+  <path d="M565 200 H588" class="ln" marker-end="url(#a)"/>
+  <text x="558" y="204" class="lbl" text-anchor="end">Runner.run_async</text>
+  <path d="M1355 498 H1378" class="ln" marker-end="url(#a)"/>
+
+  <!-- Storage -->
+  <rect x="300" y="720" width="265" height="240" rx="12" fill="#eef1f5" stroke="#8a94a6" stroke-width="1.5"/>
+  <text x="314" y="746" class="t">var/ (host volume)</text>
+  <text x="314" y="770" class="m">uploads/&lt;sid&gt;/</text>
+  <text x="314" y="790" class="m">runs/&lt;run_id&gt;/</text>
+  <text x="330" y="808" class="xs">overlay.png · measurements.csv</text>
+  <text x="330" y="824" class="xs">COCO json · geti_dataset.zip</text>
+  <text x="314" y="846" class="m">audit/&lt;sid&gt;.jsonl</text>
+  <text x="314" y="866" class="m">sessions.db</text><text x="420" y="866" class="xs">ADK sessions</text>
+  <text x="314" y="886" class="m">workflow_memory.json</text>
+  <text x="330" y="904" class="xs">templates + named workflows</text>
+  <text x="314" y="930" class="xs">nothing leaves the device</text>
+  <path d="M432 502 V718" class="sto" marker-end="url(#ag)"/>
+  <path d="M606 685 V705 H520 V718" class="sto" marker-end="url(#ag)"/>
+
+  <!-- OVMS -->
+  <rect x="590" y="720" width="505" height="180" rx="12" fill="#fff6d6" stroke="#e0a800" stroke-width="1.8"/>
+  <text x="606" y="746" class="t">openvino/model_server :8000 · /v3 (OpenAI API)</text>
+  <rect x="1040" y="732" width="44" height="16" rx="8" fill="#1e6fd9"/><text x="1047" y="744" class="badge">iGPU</text>
+  <text x="606" y="772" class="t2">Qwen3-8B</text><text x="760" y="772" class="s">intent · planner · reporter · L3 scope judge</text>
+  <text x="606" y="796" class="t2">Qwen2.5-VL-7B</text><text x="760" y="796" class="s">image description · "is this microscopy?"</text>
+  <text x="606" y="820" class="t2">Qwen3Guard-0.6B</text><text x="760" y="820" class="s">L2 safety classification</text>
+  <line x1="606" y1="836" x2="1080" y2="836" stroke="#e8cf7a"/>
+  <text x="606" y="858" class="xs">Optional: without OVMS the same app runs in rules mode</text>
+  <text x="606" y="876" class="xs">(MICRO_LLM_BASE_URL empty) — every request still completes.</text>
+  <path d="M900 685 V718" class="sse" marker-end="url(#ab)"/>
+  <text x="906" y="705" class="lbl">chat/completions</text>
+  <path d="M1500 685 V700 H1060 V718" class="sse" marker-end="url(#ab)"/>
+  <text x="1240" y="696" class="lbl">VLM check (report / inspect)</text>
+
+  <!-- OpenVINO runtime -->
+  <rect x="1115" y="720" width="335" height="180" rx="12" fill="#fff6d6" stroke="#e0a800" stroke-width="1.8"/>
+  <text x="1131" y="746" class="t">OpenVINO 2026.4 in-process</text>
+  <text x="1131" y="770" class="s">RF-DETR IR · cell detection</text>
+  <text x="1131" y="790" class="s">StarDist 2D versatile_fluo IR</text>
+  <text x="1131" y="810" class="s">Geti IR slots (when delivered)</text>
+  <text x="1131" y="830" class="s">OpenCV · scikit-image · NumPy</text>
+  <text x="1131" y="856" class="xs">pydicom · tifffile · zarr readers</text>
+  <text x="1131" y="876" class="xs">device: AUTO (CPU / iGPU)</text>
+  <path d="M1640 685 V712 H1300 V718" class="ln" marker-end="url(#a)"/>
+
+  <!-- Hardware -->
+  <rect x="1475" y="720" width="290" height="320" rx="14" fill="#f3e5f5" stroke="#8e24aa" stroke-width="1.8"/>
+  <text x="1491" y="746" class="t">Hardware</text>
+  <rect x="1491" y="760" width="258" height="70" rx="10" fill="#fff" stroke="#8e24aa"/>
+  <text x="1503" y="782" class="t2">CPU (Core Ultra 7)</text>
+  <text x="1503" y="800" class="xs">skills, OpenCV, FastAPI, validator</text>
+  <text x="1503" y="816" class="xs">classical backends</text>
+  <rect x="1491" y="840" width="258" height="70" rx="10" fill="#fff" stroke="#8e24aa"/>
+  <text x="1503" y="862" class="t2">iGPU (Arc) · /dev/dri</text>
+  <text x="1503" y="880" class="xs">OVMS LLM / VLM / guard</text>
+  <text x="1503" y="896" class="xs">OpenVINO IR models</text>
+  <rect x="1491" y="920" width="258" height="60" rx="10" fill="#fff" stroke="#8e24aa" stroke-dasharray="5 4"/>
+  <text x="1503" y="942" class="t2">NPU</text>
+  <text x="1503" y="960" class="xs">available, not used yet</text>
+  <text x="1491" y="1006" class="xs">Target: Xeon 698x (CPU) · dev: MTL</text>
+  <text x="1491" y="1024" class="xs">Arc driver validated on this box</text>
+  <path d="M1095 810 H1113" class="sto" marker-end="url(#ag)"/>
+  <path d="M1450 875 H1489" class="sto" marker-end="url(#ag)"/>
+
+  <!-- Metrics -->
+  <rect x="590" y="925" width="860" height="105" rx="12" fill="#fdecec" stroke="#c62828" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="606" y="951" class="t">Metrics · metrics.py</text>
+  <text x="606" y="973" class="s">SystemCollector (1 s ring buffer: CPU, GPU, memory, power) + AppMetrics derived from the audit stream</text>
+  <text x="606" y="993" class="s">optional intel/hl-ai-metrics-collector (profile "metrics", privileged): qmassa GPU · PCM power · NPU</text>
+  <text x="606" y="1013" class="s">same JSON contract as the other HLS use cases → UI panels: Configuration · Pipeline Performance · Resource Utilization</text>
+  <path d="M1450 977 H1473" class="met" marker-end="url(#ar)"/>
+  <path d="M565 945 H588" class="met" marker-end="url(#ar)"/>
+
+  <!-- footer -->
+  <rect x="20" y="1068" width="1760" height="40" rx="10" fill="#0b2d5b"/>
+  <text x="900" y="1094" text-anchor="middle" font-size="15" fill="#fff" font-weight="600">Flow: upload (L0) → guardrails L1–L3 → intent → plan + validate → HITL channels / approval → run skills on CPU + iGPU → narrative with exact numbers + downloads → audit</text>
+</svg>

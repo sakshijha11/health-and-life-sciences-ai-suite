@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Pydantic schemas for intents and pipeline plans (planner <-> executor contract)."""
 
 from __future__ import annotations
@@ -15,7 +13,7 @@ INPUT_REF = "$input"
 
 
 class IntentSpec(BaseModel):
-    """What the user wants, independent of how it is executed."""
+    """What the user wants, independent of how it is executed (ITEP-96810 step 1)."""
 
     task: Task = Field(description="Primary analysis task requested")
     wants_measurements: bool = Field(False, description="User asked for morphology/intensity measurements")
@@ -25,7 +23,12 @@ class IntentSpec(BaseModel):
         None, description='Channel mapping, e.g. {"strategy":"rgb","channels":[3,7,12]}'
     )
     detection_backend: Literal["auto", "geti", "rfdetr", "classical", "stardist"] | None = None
+    segmentation_backend: Literal["microsam"] | None = Field(None, description="set from the text only (rules)")
+    classification_backend: Literal["resnet"] | None = Field(None, description="set from the text only (rules)")
     describe_image: bool = Field(False, description="User wants a natural-language description of the image")
+    export: dict[str, list[Any]] | None = Field(
+        None, description='Dataset export filter, e.g. {"classes":["T cell"],"channels":["DAPI"],"attributes":["lineage"]}'
+    )
     confidence: float = Field(0.5, ge=0, le=1)
     reason: str = ""
     source: Literal["llm", "rules"] = "rules"

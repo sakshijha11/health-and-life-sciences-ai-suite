@@ -1,5 +1,3 @@
-/* Copyright © 2026 Intel Corporation. All rights reserved. */
-/* SPDX-License-Identifier: Apache-2.0 */
 /* Light theme aligned with the HLS AI Suite UI (multi_modal_patient_monitoring/services/ui). */
 :root {
   --font-display: "IntelOne Display", "Inter", "Segoe UI", system-ui, sans-serif;

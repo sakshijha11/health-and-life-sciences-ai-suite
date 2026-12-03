@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Metadata-only image probe (no pixel decode) used at upload time.
 
 Feeds the L0 pixel-budget check and gives the planner / HITL prompts the
@@ -12,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from . import guardrails
+
+MAX_VIDEO_FRAMES = 20_000
 
 
 def _zarr(path: Path) -> dict[str, Any]:
@@ -111,9 +111,40 @@ def _dicom(path: Path) -> dict[str, Any]:
     }
 
 
+def _video(path: Path) -> dict[str, Any]:
+    """Container header only (no frame decode): size, frame count, frame rate."""
+    import cv2
+
+    cap = cv2.VideoCapture(str(path))
+    try:
+        if not cap.isOpened():
+            raise guardrails.UploadRejected("video could not be opened (unsupported codec or corrupt file)")
+        w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        frames, fps = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)), float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+    finally:
+        cap.release()
+    if w <= 0 or h <= 0:
+        raise guardrails.UploadRejected("video has no readable frames")
+    if frames > MAX_VIDEO_FRAMES:
+        raise guardrails.UploadRejected(f"video too long ({frames} frames > {MAX_VIDEO_FRAMES})")
+    return {
+        "width": w,
+        "height": h,
+        "channels": 1,  # analysed as grey fluorescence intensity
+        "channel_names": ["Intensity"],
+        "levels": 1,
+        "timepoints": frames,
+        "frame_interval_s": round(1.0 / fps, 6) if 0 < fps < 10000 else None,
+        "dtype": "uint8",
+        "smallest_plane": (h, w),
+    }
+
+
 def probe(path: Path, fmt: str) -> dict[str, Any]:
     if fmt == "dicom":
         info = _dicom(path)
+    elif fmt == "video":
+        info = _video(path)
     elif fmt == "ome-zarr":
         info = _zarr(path)
     elif fmt in ("ome-tiff", "tiff"):

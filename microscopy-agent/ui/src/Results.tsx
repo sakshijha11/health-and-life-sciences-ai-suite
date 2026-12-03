@@ -1,5 +1,3 @@
-// Copyright © 2026 Intel Corporation. All rights reserved.
-// SPDX-License-Identifier: Apache-2.0
 import { useEffect, useState } from "react";
 import { api, type Json } from "./api";
 
@@ -57,7 +55,7 @@ export function Results({ sid, final, run }: { sid: string; final: Json; run?: J
   const files: Record<string, string> = final.files ?? {};
   const deliv: Json[] = Object.values(final.deliverables ?? {});
   const url = (rel: string) => api.fileUrl(sid, final.run_id, rel);
-  const pngs = Object.entries(files).filter(([, r]) => r.endsWith(".png"));
+  const pngs = Object.entries(files).filter(([, r]) => r.endsWith(".png") || r.endsWith(".webp"));
   const csvs = Object.entries(files).filter(([, r]) => r.endsWith(".csv"));
 
   return (

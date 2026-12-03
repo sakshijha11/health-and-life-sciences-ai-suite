@@ -3,6 +3,7 @@ name: opencv-preprocess
 description: Map a multi-channel microscopy plane stack to an 8-bit RGB view (configurable channel-mapping strategy), contrast-normalise it with OpenCV and split it into an overlapping tile grid for model inference, while keeping the raw native-bit-depth planes for quantitative measurement. Required before any detection/segmentation model.
 license: Apache-2.0
 metadata:
+  tickets: "ITEP-96802"
   category: "preprocess"
 ---
 

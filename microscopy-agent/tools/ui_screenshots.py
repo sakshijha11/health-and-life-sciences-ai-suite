@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Capture UI screenshots of the full HITL flow into var/screenshots/.
+"""Capture UI screenshots of the full HITL flow into docs/screenshots/.
 
     # server must be running on 127.0.0.1:8090 (python -m microscopy_agent.server)
     python tools/ui_screenshots.py --image var/demo/multiplex_5ch.ome.tif
@@ -21,7 +19,7 @@ def main() -> None:
     ap.add_argument("--url", default="http://127.0.0.1:8090/")
     ap.add_argument("--image", type=Path, required=True)
     ap.add_argument("--text", default="classify and measure the cells")
-    ap.add_argument("--out", type=Path, default=ROOT / "var" / "screenshots")
+    ap.add_argument("--out", type=Path, default=ROOT / "docs" / "screenshots")
     ap.add_argument("--prefix", default="")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)

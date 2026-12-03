@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Cell-detection skill: geti | rfdetr (OpenVINO IR) | classical backends."""
 
 from __future__ import annotations
@@ -158,7 +156,7 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
     elif backend == "rfdetr":
         entry = models.resolve("detector", "rfdetr_coco")
         if entry is None:
-            raise SkillUnavailable("RF-DETR IR not found (models/rfdetr-base_ov.xml)")
+            raise SkillUnavailable("RF-DETR IR not found (microscopy_poc/output/rfdetr-base_ov.xml)")
         backend = "model"
 
     if backend == "model" and entry is not None:

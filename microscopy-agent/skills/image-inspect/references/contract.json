@@ -2,6 +2,7 @@
   "entrypoint": "scripts/inspect_image.py:run",
   "category": "inspection",
   "status": "available",
+  "tickets": ["ITEP-96808"],
   "cost": 1,
   "inputs": {
     "stack": {"types": ["ImageStack"], "required": true, "description": "Loaded image"}

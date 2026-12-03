@@ -2,6 +2,7 @@
   "entrypoint": "scripts/stardist_seg.py:run",
   "category": "segmentation",
   "status": "available",
+  "tickets": ["ITEP-96800"],
   "cost": 3,
   "inputs": {
     "tiles": {"types": ["TileSet"], "required": true, "description": "Preprocessed image (nuclear channel used when present)"}

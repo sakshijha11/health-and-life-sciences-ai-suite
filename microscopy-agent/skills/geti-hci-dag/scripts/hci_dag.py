@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Geti HCI DAG composite skill: runs the fixed sub-plan in-process."""
+"""Geti HCI DAG composite skill (ITEP-96799): runs the fixed sub-plan in-process."""
 
 from __future__ import annotations
 
@@ -21,6 +19,8 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
         tile_size=int(params.get("tile_size", 640)),
         detection_backend=params.get("detection_backend", "auto"),
         measure=bool(params.get("measure", True)),
+        segmentation_backend=params.get("segmentation_backend", "auto"),
+        classification_backend=params.get("classification_backend", "auto"),
     )
     result = run_plan_sync(plan, ctx.registry, ref, ctx.run_dir / "hci_dag")
     ctx.events.extend(result.events)

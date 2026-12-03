@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Runtime settings, all overridable through environment variables."""
 
 from __future__ import annotations
@@ -39,6 +37,7 @@ class Settings:
     max_plan_nodes: int = int(_env("MICRO_MAX_PLAN_NODES", "20"))
     max_tiles: int = int(_env("MICRO_MAX_TILES", "400"))
     planner_max_attempts: int = int(_env("MICRO_PLANNER_MAX_ATTEMPTS", "3"))
+    review_max_rounds: int = int(_env("MICRO_REVIEW_MAX_ROUNDS", "2"))  # re-plans after "results not acceptable"
     domain_judge_min_conf: float = float(_env("MICRO_DOMAIN_MIN_CONF", "0.6"))
 
     # Platform metrics: URL of the HLS AI Suite metrics-collector (e.g. http://127.0.0.1:9000).

@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Intent rules, composition, validation, repair and LLM-plan coercion."""
+"""Intent rules, composition, validation, repair and LLM-plan coercion (ITEP-96805/96810/96811)."""
 
 from __future__ import annotations
 
@@ -37,6 +35,47 @@ def test_rule_intent_flags():
     assert it.channel_mapping == {"strategy": "rgb", "channels": [3, 7, 12]}
     assert rule_intent("run the geti hci dag").monolithic
     assert rule_intent("what channels does this image have").channel_mapping is None
+
+
+@pytest.mark.parametrize(
+    ("text", "seg", "cls"),
+    [
+        ("segment the cells with SAM", "microsam", None),
+        ("use micro-sam to segment nuclei", "microsam", None),
+        ("classify the white blood cells in this blood smear", None, "resnet"),
+        ("classify cells with resnet-18 and segment anything", "microsam", "resnet"),
+        ("segment the same cells again", None, None),
+        ("classify the cells", None, None),
+    ],
+)
+def test_rule_intent_open_model_backends(text, seg, cls):
+    it = rule_intent(text)
+    assert (it.segmentation_backend, it.classification_backend) == (seg, cls)
+
+
+def test_compose_sets_open_model_backends(registry):
+    intent = rule_intent("classify the white blood cells in this blood smear, segment with SAM")
+    plan = compose(intent, registry, "png")
+    assert validate(plan, registry, "png") == []
+    params = {n.skill: n.params for n in plan.nodes}
+    assert params["cell-segmentation"]["backend"] == "microsam"
+    assert params["cell-classification"]["backend"] == "resnet"
+
+    dag = compose(rule_intent("run the geti hci dag with SAM and resnet"), registry, "png")
+    assert [n.skill for n in dag.nodes] == ["geti-hci-dag"]
+    assert dag.nodes[0].params["segmentation_backend"] == "microsam"
+    assert dag.nodes[0].params["classification_backend"] == "resnet"
+    assert validate(dag, registry, "png") == []
+
+
+def test_hci_dag_plan_passes_backends(registry):
+    from microscopy_agent.planner import hci_dag_plan
+
+    plan = hci_dag_plan(registry, "png", segmentation_backend="microsam", classification_backend="resnet")
+    params = {n.skill: n.params for n in plan.nodes}
+    assert params["cell-segmentation"]["backend"] == "microsam"
+    assert params["cell-classification"]["backend"] == "resnet"
+    assert validate(plan, registry, "png") == []
 
 
 @pytest.mark.parametrize("task", ["count", "detect", "segment", "classify", "measure", "full_analysis", "inspect"])
@@ -156,3 +195,18 @@ def test_channel_mapping_validation():
                 {"strategy": "x"}, {"strategy": "rgb", "channels": ["__import__"]}, "nope"):
         assert check_mapping({"channel_mapping": bad}, info) is None
     assert suggest_mapping(info)["channels"][-1] == 3  # nuclear marker goes to the last (blue) slot
+
+
+def test_parse_plan_compact_steps(registry):
+    """Compact LLM reply: skill names + params only; ports are wired by repair."""
+    data = {"steps": ["standard-image-reader", "opencv-preprocess", "cell-detection", "results-report"],
+            "params": {"cell-detection": {"backend": "classical"}}}
+    plan = repair(parse_plan(data), registry, "png")
+    assert [n.id for n in plan.nodes][-2:] == ["detect", "report"]
+    assert plan.node("detect").params == {"backend": "classical"}
+    assert validate(plan, registry, "png") == []
+
+
+def test_parse_plan_compact_duplicate_skills_get_unique_ids():
+    plan = parse_plan({"steps": ["cell-detection", {"skill": "cell-detection", "params": {"backend": "rfdetr"}}]})
+    assert [n.id for n in plan.nodes] == ["detect", "detect_2"] and plan.nodes[1].params == {"backend": "rfdetr"}

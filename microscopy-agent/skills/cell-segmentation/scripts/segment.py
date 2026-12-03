@@ -1,9 +1,8 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Cell-segmentation skill (interim per-box Otsu; Geti SAM / MaskRCNN-SwinT swap-in)."""
+"""Cell-segmentation skill: interim per-box Otsu, open micro-sam (box-prompted SAM), Geti SAM / MaskRCNN-SwinT swap-in."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -13,6 +12,11 @@ from microscopy_agent import models
 from microscopy_agent.imaging import crop_box, otsu_threshold, rle_encode
 from microscopy_agent.ports import Detections, Instances, TileSet
 from microscopy_agent.registry import SkillContext, SkillUnavailable
+
+SAM_SIDE = 1024  # SAM input: longest side resized to 1024, padded bottom/right
+SAM_MEAN = np.array([123.675, 116.28, 103.53], dtype=np.float32)
+SAM_WINDOW, SAM_OVERLAP = 1024, 128  # large images are encoded window by window at native resolution
+SAM_BATCH = 64  # boxes per decoder call
 
 
 def bright_objects(gray: np.ndarray) -> tuple[bool, float]:
@@ -44,6 +48,87 @@ def _otsu_mask(gray: np.ndarray, bright: bool = True, fallback_thr: float | None
     return fg
 
 
+def _keep_center(fg: np.ndarray) -> np.ndarray:
+    """Fill holes and keep the component under the crop centre (else the largest)."""
+    fg = ndi.binary_fill_holes(fg)
+    lab, n = ndi.label(fg)
+    if n > 1:
+        keep = int(lab[fg.shape[0] // 2, fg.shape[1] // 2])
+        if keep == 0:
+            keep = int(np.argmax(ndi.sum(fg, lab, index=range(1, n + 1)))) + 1
+        fg = lab == keep
+    return fg
+
+
+def _windows(w: int, h: int) -> list[tuple[int, int, int, int]]:
+    if max(w, h) <= SAM_WINDOW:
+        return [(0, 0, w, h)]
+    step = SAM_WINDOW - SAM_OVERLAP
+    xs = list(range(0, max(1, w - SAM_OVERLAP), step))
+    ys = list(range(0, max(1, h - SAM_OVERLAP), step))
+    return [(x, y, min(w, x + SAM_WINDOW), min(h, y + SAM_WINDOW)) for y in ys for x in xs]
+
+
+def _window_for(box: list[float], wins: list[tuple[int, int, int, int]]) -> int:
+    """Window containing the box centre where the box sits furthest from the window edge."""
+    x1, y1, x2, y2 = box
+    cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+    inside = [k for k, (a, b, c, d) in enumerate(wins) if a <= cx < c and b <= cy < d] or list(range(len(wins)))
+    return max(inside, key=lambda k: min(x1 - wins[k][0], y1 - wins[k][1], wins[k][2] - x2, wins[k][3] - y2))
+
+
+def _sam_input(rgb: np.ndarray) -> tuple[np.ndarray, float]:
+    """PIL bilinear resize (as SAM's ResizeLongestSide), mean padding (== 0 after the IR's normalisation)."""
+    from PIL import Image
+
+    h, w = rgb.shape[:2]
+    s = SAM_SIDE / max(h, w)
+    nh, nw = int(h * s + 0.5), int(w * s + 0.5)
+    x = np.empty((SAM_SIDE, SAM_SIDE, 3), np.float32)
+    x[:] = SAM_MEAN
+    x[:nh, :nw] = np.asarray(Image.fromarray(np.ascontiguousarray(rgb)).resize((nw, nh), Image.BILINEAR), dtype=np.float32)
+    return x.transpose(2, 0, 1)[None], s
+
+
+def _microsam(ts: TileSet, dets: Detections, pad: int, entry: models.ModelEntry, ctx: SkillContext) -> list[dict[str, Any] | None]:
+    """micro-sam vit_b_lm IRs (tools/convert_microsam.py): one encoder pass per window, boxes batched."""
+    import cv2
+
+    dec_path = Path(str(entry.path).replace("_encoder", "_decoder"))
+    if dec_path == entry.path or not dec_path.is_file():
+        raise SkillUnavailable(f"micro-sam decoder IR not found next to {entry.path.name} (*_decoder.xml)")
+    enc, _ = models.compiled(str(entry.path), "CPU")
+    dec, _ = models.compiled(str(dec_path), "CPU")
+    h, w = ts.rgb.shape[:2]
+    wins = _windows(w, h)
+    by_win: dict[int, list[int]] = {}
+    for i, det in enumerate(dets.items):
+        by_win.setdefault(_window_for(det["bbox_xyxy_px"], wins), []).append(i)
+    out: list[dict[str, Any] | None] = [None] * len(dets.items)
+    for k, idx in by_win.items():
+        wx0, wy0, wx1, wy1 = wins[k]
+        x, s = _sam_input(ts.rgb[wy0:wy1, wx0:wx1])
+        emb = enc(x)[0]
+        boxes = np.array([dets.items[i]["bbox_xyxy_px"] for i in idx], dtype=np.float32)
+        boxes -= np.array([wx0, wy0, wx0, wy0], dtype=np.float32)
+        for b0 in range(0, len(idx), SAM_BATCH):
+            r = dec([emb, boxes[b0 : b0 + SAM_BATCH] * s])
+            low, iou = r["masks"][:, 0], r["iou"][:, 0]
+            for j, i in enumerate(idx[b0 : b0 + SAM_BATCH]):
+                x1, y1, x2, y2 = dets.items[i]["bbox_xyxy_px"]
+                cx0, cy0, cx1, cy1 = crop_box((x1 - pad, y1 - pad, x2 + pad, y2 + pad), w, h)
+                # pixel centre in the original image -> 256x256 low-res logit grid (SAM upsamples 4x to 1024)
+                gx = (np.arange(cx0, cx1, dtype=np.float32) - wx0 + 0.5) * s / 4 - 0.5
+                gy = (np.arange(cy0, cy1, dtype=np.float32) - wy0 + 0.5) * s / 4 - 0.5
+                mx, my = np.meshgrid(gx, gy)
+                logit = cv2.remap(np.ascontiguousarray(low[j]), mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+                mask = _keep_center(logit > 0)
+                if mask.any():
+                    out[i] = {"mask": mask, "origin": [cx0, cy0], "score": round(float(iou[j]), 4)}
+    ctx.log("micro-sam", windows=len(by_win), boxes=len(dets.items))
+    return out
+
+
 def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> dict[str, Any]:
     ts: TileSet = inputs["tiles"]
     dets: Detections = inputs["detections"]
@@ -52,18 +137,36 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
         if models.resolve("segmenter", backend) is None:
             raise SkillUnavailable(f"segmenter '{backend}' not configured in models.yaml (model pending)")
         raise SkillUnavailable(f"segmenter '{backend}' adapter lands with the Geti model export")
-    if backend == "auto" and models.resolve("segmenter") is not None:
-        ctx.log("configured segmenter found but adapter pending; using interim otsu")
+    sam = None
+    if backend == "microsam":
+        sam = models.resolve("segmenter", "microsam_vitb_lm")
+        if sam is None:
+            raise SkillUnavailable("micro-sam IR not found (run tools/convert_microsam.py; models.yaml segmenter.microsam_vitb_lm)")
+    elif backend == "auto":
+        auto = models.resolve("segmenter")
+        if auto is not None and auto.kind == "sam_box":
+            sam = auto
+        elif auto is not None:
+            ctx.log("configured segmenter found but adapter pending; using interim otsu")
 
     pad = int(params.get("box_padding_px", 2))
     gray = ts.rgb.max(axis=-1)
     h, w = gray.shape
-    bright, gthr = bright_objects(gray)
+    sam_out = _microsam(ts, dets, pad, sam, ctx) if sam is not None and dets.items else None
+    if sam_out is None:
+        bright, gthr = bright_objects(gray)
     items = []
-    for det in dets.items:
+    for k, det in enumerate(dets.items):
         x1, y1, x2, y2 = det["bbox_xyxy_px"]
-        cx0, cy0, cx1, cy1 = crop_box((x1 - pad, y1 - pad, x2 + pad, y2 + pad), w, h)
-        mask = _otsu_mask(gray[cy0:cy1, cx0:cx1], bright, gthr)
+        extra: dict[str, Any] = {}
+        if sam_out is not None:
+            if sam_out[k] is None:
+                continue
+            mask, (cx0, cy0) = sam_out[k]["mask"], sam_out[k]["origin"]
+            extra["mask_score"] = sam_out[k]["score"]
+        else:
+            cx0, cy0, cx1, cy1 = crop_box((x1 - pad, y1 - pad, x2 + pad, y2 + pad), w, h)
+            mask = _otsu_mask(gray[cy0:cy1, cx0:cx1], bright, gthr)
         area = int(mask.sum())
         if area == 0:
             continue
@@ -75,7 +178,9 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
                 "area_px": area,
                 "mask_rle": rle_encode(mask),
                 "mask_origin": [cx0, cy0],
+                **extra,
             }
         )
-    ctx.log("segmented", count=len(items))
-    return {"instances": Instances(items=items, model="classical-otsu (interim)", image_size=(w, h))}
+    model = "micro-sam vit_b_lm (box prompts, OpenVINO)" if sam is not None else "classical-otsu (interim)"
+    ctx.log("segmented", count=len(items), model=model)
+    return {"instances": Instances(items=items, model=model, image_size=(w, h))}

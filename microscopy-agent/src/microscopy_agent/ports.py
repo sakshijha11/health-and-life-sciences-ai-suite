@@ -1,10 +1,8 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Typed ports passed between skills.
 
 Skills declare input/output ports by type name (see each skill's
 references/contract.json). The validator only connects ports whose types
-match, which is what makes automatic composition safe.
+match, which is what makes automatic composition (ITEP-96805/96811) safe.
 
 Large payloads (pixel arrays, masks) never travel through ADK events: the
 executor keeps them in an ArtifactStore and events carry only `summary()`.

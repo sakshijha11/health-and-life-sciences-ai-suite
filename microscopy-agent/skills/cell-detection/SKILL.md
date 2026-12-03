@@ -3,12 +3,13 @@ name: cell-detection
 description: Detect cells/nuclei in a preprocessed microscopy TileSet and return pixel xyxy boxes with confidences. Backends - geti (Geti-trained RF-DETR OpenVINO IR, when configured), rfdetr (interim COCO RF-DETR OpenVINO IR, tiled, latency/wiring demo only) and classical (Otsu + watershed, interim default). Use for counting cells or as the first model step before segmentation.
 license: Apache-2.0
 metadata:
+  tickets: "ITEP-96794"
   category: "detection"
 ---
 
 # Cell detection
 
-First model step of the HCI DAG.
+First model step of the HCI DAG (ITEP-96794: "D-FINE-M / RF-DETR detection").
 
 ## Backends (`backend`)
 - `auto` (default): `geti` if a Geti detector is configured in `models.yaml`,

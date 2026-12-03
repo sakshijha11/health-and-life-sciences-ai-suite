@@ -2,6 +2,7 @@
   "entrypoint": "scripts/hci_dag.py:run",
   "category": "composite",
   "status": "available",
+  "tickets": ["ITEP-96799", "ITEP-96794"],
   "cost": 5,
   "inputs": {
     "image": {"types": ["ImageRef"], "required": true, "description": "Uploaded image (any supported format)"}
@@ -14,6 +15,8 @@
       "channel_mapping": {"type": "object"},
       "tile_size": {"type": "integer", "minimum": 0, "maximum": 8192, "default": 640},
       "detection_backend": {"type": "string", "enum": ["auto", "geti", "rfdetr", "classical"], "default": "auto"},
+      "segmentation_backend": {"type": "string", "enum": ["auto", "microsam", "otsu"], "default": "auto"},
+      "classification_backend": {"type": "string", "enum": ["auto", "resnet", "markers", "morphology"], "default": "auto"},
       "measure": {"type": "boolean", "default": true}
     }
   },

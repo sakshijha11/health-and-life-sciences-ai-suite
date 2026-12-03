@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Command-line driver for the ADK app (also used by tests and the benchmark).
 
     python -m microscopy_agent.cli --image <path> "count the cells"
@@ -52,7 +50,7 @@ async def converse(
                 result["events"].append(out)
                 if out["type"] == "final":
                     result["final"] = out
-                    result["message"] = ev_text or result["message"]
+                    result["message"] = ev_text or out.get("message") or result["message"]
                 if on_event:
                     on_event(out)
             elif ev_text and ev.author != "user" and not getattr(ev, "partial", False):

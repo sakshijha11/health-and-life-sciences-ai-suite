@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Shared, dependency-light image utilities used by the skills."""
 
 from __future__ import annotations

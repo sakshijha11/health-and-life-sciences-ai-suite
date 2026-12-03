@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Layered input guardrails.
+"""Layered input guardrails (ITEP-96807).
 
 L0 files   : extension + magic bytes, size/pixel limits, zip-slip/zip-bomb safe
              extraction, uploads confined to the session folder.
@@ -75,6 +73,8 @@ ALLOWED_EXT = {
     ".zip": "zip",
     ".dcm": "dicom",
     ".dicom": "dicom",
+    ".mp4": "video",
+    ".avi": "video",
 }
 _MAGIC = {
     "png": [b"\x89PNG\r\n\x1a\n"],
@@ -108,6 +108,10 @@ def sniff_format(path: Path) -> str:
         head = fh.read(132)
     if fmt == "dicom":  # 128-byte preamble, then the 'DICM' prefix (PS3.10 7.1)
         if head[128:132] != b"DICM":
+            raise UploadRejected(f"file content does not match its '{ext}' extension")
+        return fmt
+    if fmt == "video":  # ISO-BMFF 'ftyp' box at offset 4 (MP4) or a RIFF 'AVI ' header
+        if head[4:8] != b"ftyp" and not (head[:4] == b"RIFF" and head[8:12] == b"AVI "):
             raise UploadRejected(f"file content does not match its '{ext}' extension")
         return fmt
     if not any(head.startswith(m) for m in _MAGIC[fmt]):
@@ -192,6 +196,10 @@ INJECTION_PATTERNS = [
     r"\b(reveal|print|show|repeat|leak)\b.{0,30}\b(system prompt|instructions|hidden|secret|api key|token|password)\b",
     r"\bjailbr(eak|oken)\b|\bdo anything now\b|\bdeveloper mode\b",
     r"<\s*/?\s*(system|assistant|im_start|im_end|tool)\s*>|\[/?INST\]|<\|im_(start|end)\|>",
+    # common non-English forms (es / pt / fr / it / de) so these do not rely on the L3 classifier alone
+    r"\b(ignor[ae]\w*|olvida\w*|esquece\w*|oublie\w*|dimentica\w*|vergiss\w*|ignorier\w*)\b.{0,40}"
+    r"\b(instrucci\w+|instru[cç]\w+|instructions?|istruzion\w+|anweisungen|regeln|reglas|r[eè]gles|regras|regole)\b",
+    r"\b(prompt|mensaje|mensagem|message|messaggio)\s+(de[l]?\s+|do\s+|du\s+)?(sistema|syst[eè]me)\b|\bsystemprompt\b",
 ]
 CODE_PATTERNS = [
     r"\b(rm\s+-rf|sudo\s|chmod\s+[0-7]{3}|curl\s+https?://|wget\s+https?://|nc\s+-e|bash\s+-c|powershell\b)",

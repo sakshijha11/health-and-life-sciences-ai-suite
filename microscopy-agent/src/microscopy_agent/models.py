@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Model registry + OpenVINO helpers (Geti IR metadata aware).
 
 Everything model-specific lives behind `resolve()` so the Geti-trained models
@@ -100,7 +98,8 @@ def _model_info(model: Any) -> dict[str, Any]:
         if "model_info" in rt:
             for key in rt["model_info"]:
                 try:
-                    info[key] = str(model.get_rt_info(["model_info", key]))
+                    # OVAny: str() is the repr ("<OVAny class>") on recent OpenVINO; astype(str) is the value
+                    info[key] = model.get_rt_info(["model_info", key]).astype(str)
                 except Exception:  # noqa: BLE001 - metadata is optional
                     continue
     except Exception:  # noqa: BLE001

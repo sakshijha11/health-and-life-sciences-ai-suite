@@ -1,6 +1,4 @@
 # syntax=docker/dockerfile:1
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 # Microscopy Planner Agent: FastAPI + built React UI (CPU inference; LLM via OVMS).
 
 FROM node:20-bookworm-slim AS ui

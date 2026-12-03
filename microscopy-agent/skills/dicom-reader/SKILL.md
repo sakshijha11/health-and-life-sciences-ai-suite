@@ -3,6 +3,7 @@ name: dicom-reader
 description: Read a DICOM microscopy image (VL Whole Slide Microscopy, VL Microscopic, Secondary Capture; modality SM / GM / OT) into a native-bit-depth multi-channel 2D plane stack with instrument metadata. Use whenever the input image format is dicom. Radiology modalities (CT, MR, US, X-ray) are rejected at upload.
 license: Apache-2.0
 metadata:
+  tickets: "ITEP-96790"
   category: "reader"
 ---
 

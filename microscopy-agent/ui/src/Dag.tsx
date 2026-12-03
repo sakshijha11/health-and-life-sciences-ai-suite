@@ -1,5 +1,3 @@
-// Copyright © 2026 Intel Corporation. All rights reserved.
-// SPDX-License-Identifier: Apache-2.0
 import type { Json } from "./api";
 
 // Layered DAG view: column = topological level, so parallel steps stack vertically.

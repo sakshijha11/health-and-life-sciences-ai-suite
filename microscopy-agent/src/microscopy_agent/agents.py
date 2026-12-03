@@ -1,11 +1,9 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """ADK LLM agents (served by OVMS through LiteLlm).
 
-* intent_agent   - request -> IntentSpec JSON
+* intent_agent   - request -> IntentSpec JSON                  (ITEP-96810)
 * planner_agent  - intent + image + skill catalog -> PipelinePlan JSON;
-                   may read SKILL.md / contracts via SkillToolset
-* reporter_agent - run summary -> short plain-language result
+                   may read SKILL.md / contracts via SkillToolset (ITEP-96805/96811)
+* reporter_agent - run summary -> short plain-language result  (ITEP-96812)
 
 Each agent only *proposes*. Outputs are parsed, schema-validated and repaired
 in code (`workflow.py`), and every agent has a deterministic fallback.
@@ -38,7 +36,8 @@ Fields:
   indices or names exactly as the user wrote them.
 - detection_backend: "geti" | "rfdetr" | "classical" | "stardist" if the user names one, else null.
 - describe_image: true if a natural-language description of the image is wanted.
-- confidence: 0..1, reason: <= 15 words.
+- confidence: 0..1, reason: <= 8 words.
+Omit every field that is false or null (task, confidence and reason are always present).
 Reply with one JSON object only."""
 
 REPORTER_INSTRUCTION = """You explain microscopy analysis results to a research scientist.
@@ -58,7 +57,7 @@ def intent_agent() -> LlmAgent:
     return LlmAgent(
         name="intent_agent",
         description="Understands the user's microscopy analysis request.",
-        model=llm.adk_model(),
+        model=llm.adk_model(max_tokens=160),
         instruction=INTENT_INSTRUCTION,
         include_contents="none",
     )
@@ -72,7 +71,7 @@ def planner_agent(registry: SkillRegistry) -> LlmAgent:
     return LlmAgent(
         name="planner_agent",
         description="Composes a pipeline of skills (DAG) for the request.",
-        model=llm.adk_model(),
+        model=llm.adk_model(max_tokens=320),
         instruction=planner_instruction(registry),
         tools=[toolset],
         include_contents="none",
@@ -83,7 +82,7 @@ def reporter_agent() -> LlmAgent:
     return LlmAgent(
         name="reporter_agent",
         description="Summarises results in plain language.",
-        model=llm.adk_model(),
+        model=llm.adk_model(max_tokens=400),
         instruction=REPORTER_INSTRUCTION,
         include_contents="none",
     )
@@ -149,6 +148,11 @@ def measured_lines(summary: dict[str, Any]) -> list[str]:
                 lines.append("Marker-positive cells: " + ", ".join(f"{k}+ {v}" for k, v in d["per_marker"].items()) + ".")
             if d.get("per_attribute"):
                 lines.append("States: " + ", ".join(f"{k} {v}" for k, v in d["per_attribute"].items()) + ".")
+        ex = d.get("export")
+        if ex:
+            what = f"classes {', '.join(ex['classes'])}" if ex.get("classes") else "all classes"
+            lines.append(f"Dataset export: {ex.get('exported')} of {ex.get('of')} cells ({what}); channels "
+                         f"{', '.join(map(str, ex.get('channels') or []))}; attributes {', '.join(ex.get('attributes') or [])}.")
     return lines
 
 

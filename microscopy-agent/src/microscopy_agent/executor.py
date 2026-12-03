@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Deterministic plan executor (artifact store, retries, fallbacks, timings).
 
 `execute_step` is the unit the ADK workflow wraps as a node (one ADK node per

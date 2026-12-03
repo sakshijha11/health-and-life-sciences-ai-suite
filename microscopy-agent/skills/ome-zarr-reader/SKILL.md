@@ -3,6 +3,7 @@ name: ome-zarr-reader
 description: Read an OME-Zarr (OME-NGFF v0.4, incl. bioformats2raw layout) microscopy image into a native-bit-depth multi-channel 2D plane stack. Use whenever the input image format is ome-zarr. Selects series, pyramid level, timepoint and z-plane; keeps all channels lossless.
 license: Apache-2.0
 metadata:
+  tickets: "ITEP-96803"
   category: "reader"
 ---
 
@@ -10,7 +11,7 @@ metadata:
 
 Reads one 2D plane per channel from an OME-Zarr image without any lossy
 conversion (dtype, channel count and channel labels are preserved), so later
-steps can measure intensity at native bit depth.
+steps can measure intensity at native bit depth (ITEP-96793).
 
 ## When to use
 - The uploaded image format is `ome-zarr` (a `.zarr` directory or `.zarr.zip`).

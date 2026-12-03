@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""ADK plugins: input guardrails, tool policy, audit + metrics.
+"""ADK plugins: input guardrails, tool policy, audit + metrics (ITEP-96807/96815/96814).
 
 Registered once on the `App`, so they apply to every agent, model and tool
 call of the workflow (plugins run before agent-level callbacks).

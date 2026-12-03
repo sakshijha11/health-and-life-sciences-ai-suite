@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Synthetic images with known ground truth for the end-to-end eval (eval/run_e2e.py).
 
 Every image is written next to a `<name>.gt.json` file holding the true cells
@@ -331,6 +329,20 @@ def calcium_ometiff(out: Path) -> dict[str, Any]:
     return gt
 
 
+def calcium_video(out: Path) -> dict[str, Any]:
+    """Same GCaMP movie as an 8-bit MP4 at 10 fps (camera / screen-recording style export, lossy mp4v)."""
+    import cv2
+
+    data, gt = calcium_movie()
+    lo, hi = np.percentile(data, (0.5, 99.9))
+    u8 = np.clip((data.astype(np.float32) - lo) / (hi - lo) * 255, 0, 255).astype(np.uint8)
+    vw = cv2.VideoWriter(str(out), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (u8.shape[2], u8.shape[1]))
+    for fr in u8:
+        vw.write(cv2.cvtColor(fr, cv2.COLOR_GRAY2BGR))
+    vw.release()
+    return gt
+
+
 def calcium_short_tif(out: Path) -> dict[str, Any]:
     """Only 12 frames, plain TIFF (no frame interval): must be flagged as too short."""
     import tifffile
@@ -351,6 +363,7 @@ BUILDERS = {
     "multiplex_wsi.dcm": multiplex_dicom,
     "ct_slice.dcm": ct_dicom,
     "calcium.ome.tif": calcium_ometiff,
+    "calcium.mp4": calcium_video,
     "calcium_short.tif": calcium_short_tif,
     "noise.png": noise_png,
     "empty.png": empty_png,

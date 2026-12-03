@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Skill registry: agentskills.io SKILL.md folders + typed I/O contracts.
 
 Each skill folder holds:
@@ -11,7 +9,7 @@ The same folders are loaded twice:
   * by ADK (`load_skill_from_dir` -> `SkillToolset`) so the planner LLM can
     discover skills progressively (L1 metadata, L2 instructions, L3 resources);
   * here, so the executor can call the entrypoint deterministically.
-The registry also acts as the workflow memory of available skills.
+The registry also acts as the workflow memory of available skills (ITEP-96809).
 """
 
 from __future__ import annotations

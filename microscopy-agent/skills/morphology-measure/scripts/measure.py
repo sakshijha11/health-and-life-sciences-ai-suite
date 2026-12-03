@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Morphology measurement skill (scikit-image regionprops alternative)."""
+"""Morphology measurement skill (scikit-image regionprops, ITEP-96801 alternative)."""
 
 from __future__ import annotations
 

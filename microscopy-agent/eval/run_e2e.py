@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """End-to-end correctness eval: real images x real sentences -> check the *results*.
 
 The planner/guardrail eval (run_eval.py) only checks the plan. This one runs the
@@ -45,11 +43,11 @@ from microscopy_agent.app import APP_NAME, build_runner  # noqa: E402
 from microscopy_agent.cli import converse, image_state  # noqa: E402
 from microscopy_agent.config import SETTINGS as settings  # noqa: E402
 
-SAMPLES = Path(os.environ.get("MICRO_SAMPLE_DIR", ROOT / "var" / "samples"))  # optional real images; missing ones are skipped
+POC = ROOT.parent / "microscopy_poc"
 REAL = {
-    "real:tonsil_rgb": SAMPLES / "tonsil1_rgb.png",
-    "real:photo_dog": SAMPLES / "sample.jpg",
-    "real:tonsil_zarr": SAMPLES / "Tonsil 1.ome.zarr",
+    "real:tonsil_rgb": POC / "tonsil1_rgb.png",
+    "real:photo_dog": POC / "sample.jpg",
+    "real:tonsil_zarr": POC / "sbiad800" / "Tonsil 1.ome.zarr",
 }
 
 
@@ -136,6 +134,26 @@ def score(case: dict[str, Any], res: dict[str, Any], gt: dict[str, Any] | None) 
         why.append(f"quality is {q.get('level')}: {codes}")
     why += [f"missing warning {c}" for c in exp.get("warnings", []) if c not in codes]
     why += [f"unexpected warning {c}" for c in exp.get("warnings_not", []) if c in codes]
+    if "export" in exp:  # configurable COCO / Geti export (ITEP-96791/96792)
+        ex, want = summary.get("export") or {}, exp["export"]
+        coco_path = settings.runs_dir / final["run_id"] / "report" / "annotations.coco.json"
+        coco = json.loads(coco_path.read_text()) if coco_path.exists() else {}
+        cats = [c["name"] for c in coco.get("categories", [])]
+        m["export"] = dict(ex, categories=cats)
+        if not ex:
+            why.append("no export filter recorded in the summary")
+        else:
+            if "category_re" in want and (not cats or not all(re.search(want["category_re"], c) for c in cats)):
+                why.append(f"exported categories {cats} do not all match /{want['category_re']}/")
+            if "channels" in want and ex.get("channels") != want["channels"]:
+                why.append(f"export channels {ex.get('channels')} != {want['channels']}")
+            for a in want.get("attributes", []):
+                if a not in ex.get("attributes", []):
+                    why.append(f"export attribute {a} missing")
+            if not 0 < ex.get("exported", 0) < n:
+                why.append(f"exported {ex.get('exported')} of {n} cells: filter not applied")
+            if len(coco.get("annotations", [])) != ex.get("exported"):
+                why.append("COCO annotation count does not match the export summary")
 
     cells = (gt or {}).get("cells") or []
     if cells and rows:

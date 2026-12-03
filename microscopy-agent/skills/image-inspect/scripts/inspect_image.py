@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Image-inspect skill: metadata + channel statistics (+ optional local VLM description)."""
 
 from __future__ import annotations

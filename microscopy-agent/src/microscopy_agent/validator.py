@@ -1,8 +1,6 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """Plan validation + automatic repair.
 
-`validate()` enforces the typed-DAG contract. `repair()` makes
+`validate()` enforces the typed-DAG contract (ITEP-96811). `repair()` makes
 LLM/manual plans executable by substituting fallbacks for unavailable skills,
 re-selecting the reader for the input format, and backward-chaining any
 missing producers (e.g. inserting reader + preprocess before detection).

@@ -1,6 +1,4 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""StarDist 2D nuclei segmentation skill on OpenVINO.
+"""StarDist 2D nuclei segmentation skill (ITEP-96800) on OpenVINO.
 
 Model: bioimage.io `fearless-crab` "StarDist Fluorescence Nuclei Segmentation" (2D_versatile_fluo,
 BSD-3-Clause), TF SavedModel converted to OpenVINO IR by tools/convert_stardist.py. The network outputs

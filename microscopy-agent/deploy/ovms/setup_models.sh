@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 # Prepare the OVMS model repository for the microscopy agent (planner LLM + VLM + safety model).
 #
 #   deploy/ovms/setup_models.sh [MODELS_DIR]      # default ~/ovms_models
 #
-# * Qwen3-8B INT4 (planner, GPU) and Qwen2.5-VL-7B INT4 (VLM, GPU) are pre-converted
+# * Qwen3-8B INT4 (planner, GPU) and Qwen2.5-VL-7B INT4 (VLM, GPU, ITEP-96808) are pre-converted
 #   OpenVINO models pulled by OVMS itself (it also writes graph.pbtxt).
 # * Qwen3Guard-Gen-0.6B (Apache-2.0, L2 guardrail) has no pre-converted IR: it is exported with
 #   optimum-intel in a throw-away venv and served on CPU (guard_graph.pbtxt).

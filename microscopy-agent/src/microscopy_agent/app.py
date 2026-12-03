@@ -1,5 +1,3 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
 """ADK App: workflow + plugins + session service (single construction point)."""
 
 from __future__ import annotations

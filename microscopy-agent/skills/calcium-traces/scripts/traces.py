@@ -1,11 +1,15 @@
-# Copyright © 2026 Intel Corporation. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-"""Calcium-imaging traces skill: ROIs -> dF/F traces -> transient detection."""
+"""Calcium-imaging traces skill (ITEP-96795, ITEP-96808): ROIs -> dF/F traces -> transient detection.
+
+Reads multi-frame TIFF / OME-TIFF or an MP4 / AVI video; ROIs from classical watershed or StarDist (OpenVINO);
+writes an annotated video (MP4 download + animated WebP preview).
+"""
 
 from __future__ import annotations
 
 import csv
+import importlib.util
 import json
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -13,12 +17,41 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 from scipy.signal import find_peaks
 
-from microscopy_agent import metadata
+from microscopy_agent import metadata, models
 from microscopy_agent.imaging import percentile_stretch
 from microscopy_agent.ports import Report
-from microscopy_agent.registry import SkillContext, SkillError
+from microscopy_agent.registry import SkillContext, SkillError, SkillUnavailable
 
 MAX_VOXELS = 400_000_000
+PREVIEW_FRAMES, PREVIEW_SIDE = 120, 384  # animated WebP shown inline in the UI
+
+
+def _load_video(path: Any) -> tuple[np.ndarray, float | None, dict[str, Any]]:
+    """MP4 / AVI -> (T, Y, X) float32 grey intensity, frame interval from the container frame rate."""
+    import cv2
+
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise SkillError("video could not be opened (unsupported codec or corrupt file)")
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
+    frames: list[np.ndarray] = []
+    voxels = 0
+    try:
+        while True:
+            ok, fr = cap.read()
+            if not ok:
+                break
+            g = cv2.cvtColor(fr, cv2.COLOR_BGR2GRAY) if fr.ndim == 3 else fr
+            voxels += g.size
+            if voxels > MAX_VOXELS:
+                raise SkillError(f"video too large (> {MAX_VOXELS} voxels)")
+            frames.append(g)
+    finally:
+        cap.release()
+    if not frames:
+        raise SkillError("video has no decodable frames")
+    dt = 1.0 / fps if 0 < fps < 10000 else None
+    return np.stack(frames).astype(np.float32), dt, {}
 
 
 def _load(path: Any, channel: int) -> tuple[np.ndarray, float | None, dict[str, Any]]:
@@ -93,6 +126,75 @@ def _rois(movie: np.ndarray, min_area: int, max_area: int) -> np.ndarray:
     return remap[out]
 
 
+def _rois_stardist(movie: np.ndarray, min_area: int, max_area: int) -> np.ndarray:
+    """StarDist 2D_versatile_fluo (OpenVINO) on the mean projection: every cell, firing or not."""
+    entry = models.resolve("segmenter", "stardist_fluo")
+    if entry is None:
+        raise SkillUnavailable("StarDist IR not found (models.yaml segmenter.stardist_fluo)")
+    src = Path(__file__).resolve().parents[2] / "stardist-segmentation" / "scripts" / "stardist_seg.py"
+    spec = importlib.util.spec_from_file_location("_stardist_seg_for_calcium", src)
+    sd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sd)  # type: ignore[union-attr]
+    net, _ = models.compiled(str(entry.path), "CPU")
+    prob, dist = sd.predict(net, sd._normalise(movie.mean(axis=0)))
+    lab = np.zeros(movie.shape[1:], np.int32)
+    n = 0
+    for mask, _p, (x0, y0) in sd.polygons_nms(prob, dist, float(entry.extra.get("prob_thresh", 0.479)),
+                                              float(entry.extra.get("nms_thresh", 0.3))):
+        a = int(mask.sum())
+        if min_area <= a <= max_area:
+            n += 1
+            region = lab[y0:y0 + mask.shape[0], x0:x0 + mask.shape[1]]
+            region[mask & (region == 0)] = n
+    return lab
+
+
+def _annotated_video(movie: np.ndarray, lab: np.ndarray, events: list[np.ndarray], dt: float | None,
+                     out_dir: Path) -> dict[str, str]:
+    """Per-frame overlay: ROI outlines red while firing (event frame .. +5), green active, blue silent."""
+    import cv2
+
+    t, h, w = movie.shape
+    lo, hi = np.percentile(movie[:: max(1, t // 50)], (1.0, 99.8))
+    scale = 2 if max(h, w) < 384 else 1
+    firing = np.zeros((len(events), t), bool)
+    for i, e in enumerate(events):
+        for f in e:
+            firing[i, f:min(t, f + 6)] = True
+    contours = []
+    for i in range(len(events)):
+        m = cv2.resize((lab == i + 1).astype(np.uint8), (w * scale, h * scale), interpolation=cv2.INTER_NEAREST)
+        cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        contours.append(cs)
+    size = (w * scale, h * scale)
+    vw = cv2.VideoWriter(str(out_dir / "overlay.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 1.0 / dt if dt else 10.0, size)
+    step = max(1, -(-t // PREVIEW_FRAMES))
+    pv = PREVIEW_SIDE / max(size)
+    preview: list[Image.Image] = []
+    try:
+        for k in range(t):
+            g = np.clip((movie[k] - lo) / max(hi - lo, 1e-6) * 255, 0, 255).astype(np.uint8)
+            fr = cv2.cvtColor(cv2.resize(g, size, interpolation=cv2.INTER_NEAREST), cv2.COLOR_GRAY2BGR)
+            for i, cs in enumerate(contours):
+                col = (40, 40, 255) if firing[i, k] else (80, 200, 80) if len(events[i]) else (255, 150, 60)
+                cv2.drawContours(fr, cs, -1, col, 2 if firing[i, k] else 1)
+            stamp = f"t = {k * dt:.2f} s" if dt else f"frame {k}"
+            cv2.putText(fr, f"{stamp}  firing {int(firing[:, k].sum())}", (6, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+                        (0, 255, 255), 1, cv2.LINE_AA)
+            vw.write(fr)
+            if k % step == 0:
+                im = Image.fromarray(cv2.cvtColor(fr, cv2.COLOR_BGR2RGB))
+                if pv < 1:
+                    im = im.resize((int(size[0] * pv), int(size[1] * pv)), Image.NEAREST)
+                preview.append(im)
+    finally:
+        vw.release()
+    ms = int(1000 * (dt or 0.1) * step)
+    preview[0].save(out_dir / "overlay.webp", save_all=True, append_images=preview[1:], duration=max(ms, 40),
+                    loop=0, quality=70)
+    return {"video": "overlay.mp4", "preview": "overlay.webp"}
+
+
 def _dff(trace: np.ndarray, window: int) -> np.ndarray:
     w = max(5, min(window, len(trace)))
     f0 = ndi.percentile_filter(trace, 20, size=w, mode="nearest")
@@ -123,7 +225,10 @@ def _plot(dff: np.ndarray, events: list[np.ndarray], path: Any, max_rows: int = 
 
 def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> dict[str, Any]:
     ref = inputs["image"]
-    movie, dt_meta, instrument = _load(ref.path, int(params.get("channel", 0)))
+    if ref.format == "video":
+        movie, dt_meta, instrument = _load_video(ref.path)
+    else:
+        movie, dt_meta, instrument = _load(ref.path, int(params.get("channel", 0)))
     dt = float(params["frame_interval_s"]) if params.get("frame_interval_s") else dt_meta
     t, h, w = movie.shape
     checks: list[dict[str, str]] = []
@@ -133,7 +238,9 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
 
     if t < 20:
         add("short_series", "poor", f"Only {t} frames: too short for reliable transient detection (need >= 20).")
-    lab = _rois(movie, int(params.get("min_area_px", 20)), int(params.get("max_area_px", 5000)))
+    roi_backend = str(params.get("roi_backend", "classical"))
+    roi_args = (int(params.get("min_area_px", 20)), int(params.get("max_area_px", 5000)))
+    lab = _rois_stardist(movie, *roi_args) if roi_backend == "stardist" else _rois(movie, *roi_args)
     n = int(lab.max())
     idx = np.arange(1, n + 1)
     flat = movie.reshape(t, -1)
@@ -210,12 +317,15 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
         dr.rectangle([r["x1"], r["y1"], r["x2"] - 1, r["y2"] - 1], outline=(255, 60, 60) if r["n_events"] else (90, 160, 255))
         dr.text((r["x1"], max(0, r["y1"] - 10)), str(r["instance"] + 1), fill=(255, 255, 0))
     ov.save(out_dir / "overlay.png")
+    video_files = _annotated_video(movie, lab, events, dt, out_dir) if params.get("video_out", True) and n else {}
 
     rates = [len(e) / dur for e in events]
     level = "poor" if any(c["level"] == "poor" for c in checks) else "warn" if any(c["level"] == "warn" for c in checks) else "ok"
     summary = {
         "object_type": "CalciumROIs",
-        "model": "calcium-traces (percentile dF/F + find_peaks)",
+        "model": "calcium-traces (" + ("StarDist OpenVINO ROIs" if roi_backend == "stardist" else "watershed ROIs")
+                 + " + percentile dF/F + find_peaks)",
+        "source_format": ref.format,
         "count": n,
         "per_class": {"active": active, "silent": n - active},
         "median_area_px": round(float(np.median(counts)), 1) if n else None,
@@ -237,5 +347,5 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
     ctx.log("calcium traces", rois=n, active=active, events=total, frames=t)
     return {"report": Report(out_dir=out_dir,
                              files={"csv": "cells.csv", "traces": "traces.csv", "events": "events.csv", "plot": "traces.png",
-                                    "overlay": "overlay.png", "summary": "summary.json"},
+                                    "overlay": "overlay.png", **video_files, "summary": "summary.json"},
                              summary_data=summary)}

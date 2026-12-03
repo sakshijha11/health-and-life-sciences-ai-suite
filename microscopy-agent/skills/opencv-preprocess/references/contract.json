@@ -2,6 +2,7 @@
   "entrypoint": "scripts/preprocess.py:run",
   "category": "preprocess",
   "status": "available",
+  "tickets": ["ITEP-96802"],
   "cost": 1,
   "inputs": {
     "stack": {"types": ["ImageStack"], "required": true, "description": "Native-bit-depth plane stack"}
