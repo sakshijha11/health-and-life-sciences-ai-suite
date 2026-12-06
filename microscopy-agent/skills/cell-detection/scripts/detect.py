@@ -11,7 +11,7 @@ from skimage.feature import peak_local_max
 from skimage.measure import regionprops
 from skimage.segmentation import watershed
 
-from microscopy_agent import models
+from microscopy_agent import gst_engine, models
 from microscopy_agent.imaging import nms, otsu_threshold
 from microscopy_agent.ports import Detections, TileSet
 from microscopy_agent.registry import SkillContext, SkillUnavailable
@@ -141,11 +141,43 @@ def _model_backend(ts: TileSet, p: dict[str, Any], entry: models.ModelEntry) -> 
     return nms(items, float(p.get("nms_iou", 0.5))), f"{entry.name} ({entry.kind}, OpenVINO)"
 
 
+def _gst_backend(ts: TileSet, p: dict[str, Any], entry: models.ModelEntry, ctx: SkillContext | None = None) -> tuple[list[dict[str, Any]], str]:
+    """Same model and same output contract as `_model_backend`, executed by a DL Streamer `gvadetect` pipeline."""
+    try:
+        per_tile, meta = gst_engine.detect(
+            [ts.rgb[y0:y1, x0:x1] for x0, y0, x1, y1 in ts.tiles],
+            entry.path, "rfdetr", float(p.get("threshold", 0.5)), str(entry.extra.get("device", "CPU")),
+        )
+    except gst_engine.GstUnavailable as e:
+        raise SkillUnavailable(str(e)) from e
+    if ctx is not None:
+        ctx.log("gstreamer", engine=meta["engine"], model=entry.name, traces=meta["traces"])
+    items = []
+    for (x0, y0, _, _), dets in zip(ts.tiles, per_tile):
+        for d in dets:
+            tw, th = d["tile_size"]
+            bx0, by0, bx1, by1 = d["bbox_norm"]
+            items.append(
+                {
+                    "bbox_xyxy_px": [round(x0 + bx0 * tw, 2), round(y0 + by0 * th, 2), round(x0 + bx1 * tw, 2), round(y0 + by1 * th, 2)],
+                    "class_id": d["class_id"],
+                    "confidence": round(d["confidence"], 4),
+                }
+            )
+    return nms(items, float(p.get("nms_iou", 0.5))), f"{entry.name} ({entry.kind}, {meta['engine']})"
+
+
 def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> dict[str, Any]:
     ts: TileSet = inputs["tiles"]
     backend = params.get("backend", "auto")
     entry = None
-    if backend == "auto":
+    use_gst = False
+    if backend == "gstreamer":  # explicit: run the configured detector through DL Streamer
+        entry = models.resolve("detector", "geti_rfdetr") or models.resolve("detector", "rfdetr_coco")
+        if entry is None:
+            raise SkillUnavailable("no detector model available for the GStreamer engine")
+        backend, use_gst = "model", True
+    elif backend == "auto":
         entry = models.resolve("detector")
         backend = "model" if entry else "classical"
     elif backend == "geti":
@@ -160,7 +192,16 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
         backend = "model"
 
     if backend == "model" and entry is not None:
-        items, model_name = _model_backend(ts, params, entry)
+        if use_gst or gst_engine.requested():  # MICRO_ENGINE=gstreamer: same model, DL Streamer executes it
+            try:
+                items, model_name = _gst_backend(ts, params, entry, ctx)
+            except SkillUnavailable as e:
+                if use_gst:
+                    raise
+                ctx.log("GStreamer engine unavailable; using in-process OpenVINO", reason=str(e))
+                items, model_name = _model_backend(ts, params, entry)
+        else:
+            items, model_name = _model_backend(ts, params, entry)
         if not items and params.get("backend", "auto") != "auto":
             # e.g. COCO RF-DETR weights are not trained on cells; let the executor fall back to 'auto'
             raise SkillUnavailable(f"{model_name} found 0 objects (model not trained for this image type)")

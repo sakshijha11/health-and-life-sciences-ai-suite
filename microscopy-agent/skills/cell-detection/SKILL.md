@@ -1,6 +1,6 @@
 ---
 name: cell-detection
-description: Detect cells/nuclei in a preprocessed microscopy TileSet and return pixel xyxy boxes with confidences. Backends - geti (Geti-trained RF-DETR OpenVINO IR, when configured), rfdetr (interim COCO RF-DETR OpenVINO IR, tiled, latency/wiring demo only) and classical (Otsu + watershed, interim default). Use for counting cells or as the first model step before segmentation.
+description: Detect cells/nuclei in a preprocessed microscopy TileSet and return pixel xyxy boxes with confidences. Backends - geti (Geti-trained RF-DETR OpenVINO IR, when configured), rfdetr (interim COCO RF-DETR OpenVINO IR, tiled, latency/wiring demo only) gstreamer (the same detector executed by a DL Streamer gvadetect pipeline, opt-in; also enabled globally with MICRO_ENGINE=gstreamer, falls back to the in-process path when DL Streamer is unavailable) and classical (Otsu + watershed, interim default). Use for counting cells or as the first model step before segmentation.
 license: Apache-2.0
 metadata:
   tickets: "ITEP-96794"

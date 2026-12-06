@@ -41,6 +41,7 @@ class StepRecord:
     outputs: dict[str, Any] = field(default_factory=dict)
     error: str = ""
     notes: list[str] = field(default_factory=list)
+    engine_trace: list[dict[str, Any]] = field(default_factory=list)  # pipelines generated when a step ran on DL Streamer
 
     def as_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -198,6 +199,7 @@ def execute_step(state: RunState, node_id: str, emit: Callable[[dict[str, Any]],
                 rec.status = "fallback" if note else "ok"
                 if note:
                     rec.notes.append(note)
+                rec.engine_trace = [{k: v for k, v in e.items() if k != "node"} for e in ctx.events if e.get("message") == "gstreamer"]
                 state.events.extend(ctx.events)
                 break
             except SkillUnavailable as exc:

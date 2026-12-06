@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 from scipy import ndimage as ndi
 
-from microscopy_agent import models
+from microscopy_agent import gst_engine, models
 from microscopy_agent.imaging import crop_box, otsu_threshold, rle_encode
 from microscopy_agent.ports import Detections, Instances, TileSet
 from microscopy_agent.registry import SkillContext, SkillUnavailable
@@ -90,14 +90,34 @@ def _sam_input(rgb: np.ndarray) -> tuple[np.ndarray, float]:
     return x.transpose(2, 0, 1)[None], s
 
 
-def _microsam(ts: TileSet, dets: Detections, pad: int, entry: models.ModelEntry, ctx: SkillContext) -> list[dict[str, Any] | None]:
-    """micro-sam vit_b_lm IRs (tools/convert_microsam.py): one encoder pass per window, boxes batched."""
+def _embeddings_gst(xs: dict[int, np.ndarray], entry: models.ModelEntry, explicit: bool, ctx: SkillContext
+                    ) -> tuple[dict[int, np.ndarray], str] | None:
+    """SAM image embeddings from DL Streamer (`gvainference`) and the engine label; None -> caller encodes in-process."""
+    keys = list(xs)
+    imgs = [np.clip(np.rint(xs[k][0].transpose(1, 2, 0)), 0, 255).astype(np.uint8) for k in keys]
+    try:
+        emb, meta = gst_engine.embed(imgs, entry.path, str(entry.extra.get("device", "CPU")))
+    except gst_engine.GstUnavailable as e:
+        if explicit:
+            raise SkillUnavailable(str(e)) from e
+        ctx.log("GStreamer engine unavailable; using in-process OpenVINO", reason=str(e))
+        return None
+    ctx.log("gstreamer", engine=meta["engine"], model=entry.name, traces=meta["traces"])
+    return {k: emb[i:i + 1] for i, k in enumerate(keys)}, meta["engine"]
+
+
+def _microsam(ts: TileSet, dets: Detections, pad: int, entry: models.ModelEntry, ctx: SkillContext,
+              use_gst: bool = False) -> tuple[list[dict[str, Any] | None], str]:
+    """micro-sam vit_b_lm IRs (tools/convert_microsam.py): one encoder pass per window, boxes batched.
+
+    With the GStreamer engine the (heavy) encoder runs in a DL Streamer pipeline; the box decoder and the mask
+    post-processing are identical for both engines.
+    """
     import cv2
 
     dec_path = Path(str(entry.path).replace("_encoder", "_decoder"))
     if dec_path == entry.path or not dec_path.is_file():
         raise SkillUnavailable(f"micro-sam decoder IR not found next to {entry.path.name} (*_decoder.xml)")
-    enc, _ = models.compiled(str(entry.path), "CPU")
     dec, _ = models.compiled(str(dec_path), "CPU")
     h, w = ts.rgb.shape[:2]
     wins = _windows(w, h)
@@ -105,10 +125,15 @@ def _microsam(ts: TileSet, dets: Detections, pad: int, entry: models.ModelEntry,
     for i, det in enumerate(dets.items):
         by_win.setdefault(_window_for(det["bbox_xyxy_px"], wins), []).append(i)
     out: list[dict[str, Any] | None] = [None] * len(dets.items)
+    prepared = {k: _sam_input(ts.rgb[wins[k][1]:wins[k][3], wins[k][0]:wins[k][2]]) for k in by_win}
+    got = _embeddings_gst({k: v[0] for k, v in prepared.items()}, entry, use_gst, ctx) if use_gst or gst_engine.requested() else None
+    embs, engine = got if got else (None, "OpenVINO")
+    if embs is None:
+        enc, _ = models.compiled(str(entry.path), "CPU")
     for k, idx in by_win.items():
         wx0, wy0, wx1, wy1 = wins[k]
-        x, s = _sam_input(ts.rgb[wy0:wy1, wx0:wx1])
-        emb = enc(x)[0]
+        x, s = prepared[k]
+        emb = embs[k] if embs is not None else enc(x)[0]
         boxes = np.array([dets.items[i]["bbox_xyxy_px"] for i in idx], dtype=np.float32)
         boxes -= np.array([wx0, wy0, wx0, wy0], dtype=np.float32)
         for b0 in range(0, len(idx), SAM_BATCH):
@@ -126,13 +151,16 @@ def _microsam(ts: TileSet, dets: Detections, pad: int, entry: models.ModelEntry,
                 if mask.any():
                     out[i] = {"mask": mask, "origin": [cx0, cy0], "score": round(float(iou[j]), 4)}
     ctx.log("micro-sam", windows=len(by_win), boxes=len(dets.items))
-    return out
+    return out, engine
 
 
 def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> dict[str, Any]:
     ts: TileSet = inputs["tiles"]
     dets: Detections = inputs["detections"]
     backend = params.get("backend", "auto")
+    use_gst = backend == "gstreamer"  # explicit: micro-sam with the encoder executed by DL Streamer
+    if use_gst:
+        backend = "microsam"
     if backend in ("geti_sam", "maskrcnn_swint"):
         if models.resolve("segmenter", backend) is None:
             raise SkillUnavailable(f"segmenter '{backend}' not configured in models.yaml (model pending)")
@@ -152,7 +180,7 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
     pad = int(params.get("box_padding_px", 2))
     gray = ts.rgb.max(axis=-1)
     h, w = gray.shape
-    sam_out = _microsam(ts, dets, pad, sam, ctx) if sam is not None and dets.items else None
+    sam_out, engine = _microsam(ts, dets, pad, sam, ctx, use_gst) if sam is not None and dets.items else (None, "OpenVINO")
     if sam_out is None:
         bright, gthr = bright_objects(gray)
     items = []
@@ -181,6 +209,6 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
                 **extra,
             }
         )
-    model = "micro-sam vit_b_lm (box prompts, OpenVINO)" if sam is not None else "classical-otsu (interim)"
+    model = f"micro-sam vit_b_lm (box prompts, {engine})" if sam is not None else "classical-otsu (interim)"
     ctx.log("segmented", count=len(items), model=model)
     return {"instances": Instances(items=items, model=model, image_size=(w, h))}

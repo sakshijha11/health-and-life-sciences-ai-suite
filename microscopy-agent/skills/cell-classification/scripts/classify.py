@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from microscopy_agent import models
+from microscopy_agent import gst_engine, models
 from microscopy_agent.imaging import otsu_threshold, rle_decode
 from microscopy_agent.ports import ClassifiedInstances, Instances, TileSet
 from microscopy_agent.registry import SkillContext, SkillUnavailable
@@ -86,6 +86,25 @@ def resnet_predict(rgb: np.ndarray, boxes: list[list[float]], entry: models.Mode
     if not len(x):
         return labels, np.zeros((0, len(labels)), np.float32)
     logits = np.concatenate([cm(x[b : b + 256])[0] for b in range(0, len(x), 256)])
+    e = np.exp(logits - logits.max(1, keepdims=True))
+    return labels, e / e.sum(1, keepdims=True)
+
+
+def resnet_predict_gst(boxes: list[list[float]], rgb: np.ndarray, entry: models.ModelEntry,
+                       ctx: SkillContext | None = None) -> tuple[list[str], np.ndarray]:
+    """Same crop rule, labels and softmax as `resnet_predict`; resize + inference run in a DL Streamer `gvaclassify` pipeline."""
+    import openvino as ov
+
+    try:
+        logits, meta = gst_engine.classify(rgb, boxes, entry.path, float(entry.extra.get("crop_scale", 1.5)),
+                                           str(entry.extra.get("device", "CPU")))
+    except gst_engine.GstUnavailable as e:
+        raise SkillUnavailable(str(e)) from e
+    if ctx is not None:
+        ctx.log("gstreamer", engine=meta["engine"], model=entry.name, traces=meta["traces"])
+    labels = models.labels_from_info(models._model_info(ov.Core().read_model(str(entry.path))))
+    if not len(logits):
+        return labels, np.zeros((0, len(labels)), np.float32)
     e = np.exp(logits - logits.max(1, keepdims=True))
     return labels, e / e.sum(1, keepdims=True)
 
@@ -182,6 +201,12 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
             raise SkillUnavailable("Geti ResNet classifier pending (models.yaml classifier.geti_resnet)")
         ctx.log("configured classifier found but adapter pending; using interim rules")
     resnet = None
+    use_gst = False
+    if backend == "gstreamer":  # explicit: the configured classifier model, executed by DL Streamer
+        resnet = models.resolve("classifier", "geti_resnet") or models.resolve("classifier", "resnet18_bloodmnist")
+        if resnet is None:
+            raise SkillUnavailable("no classifier model available for the GStreamer engine")
+        use_gst = True
     if backend == "resnet":
         resnet = models.resolve("classifier", "resnet18_bloodmnist")
         if resnet is None:
@@ -214,6 +239,7 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
         feats.append((it, area, area / (bw * bh), bw / bh, float(gray[oy : oy + mh, ox : ox + mw][mask].mean()), raw_means))
 
     info: dict[str, Any] = {"mode": mode}
+    engine_name = "OpenVINO"
     if mode == "markers":
         values = {m: np.array([f[5][names[i]] for f in feats], dtype=np.float64) for m, i in found.items()}
         overrides = {_norm(k): float(v) for k, v in (params.get("thresholds") or {}).items()}
@@ -243,7 +269,18 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
         info["definitions"] = {k: v for k, v in defs.items() if k in classes.values()}
         info["attributes"] = {ATTRIBUTES[m]: f"{names[found[m]]}+" for m in found if m in ATTRIBUTES}
     elif mode == "resnet":
-        labels, probs = resnet_predict(ts.rgb, [f[0]["bbox_xyxy_px"] for f in feats], resnet)
+        boxes = [f[0]["bbox_xyxy_px"] for f in feats]
+        if use_gst or gst_engine.requested():  # MICRO_ENGINE=gstreamer: same model, DL Streamer executes it
+            try:
+                labels, probs = resnet_predict_gst(boxes, ts.rgb, resnet, ctx)
+                engine_name = gst_engine.runtime().label
+            except SkillUnavailable as e:
+                if use_gst:
+                    raise
+                ctx.log("GStreamer engine unavailable; using in-process OpenVINO", reason=str(e))
+                labels, probs = resnet_predict(ts.rgb, boxes, resnet)
+        else:
+            labels, probs = resnet_predict(ts.rgb, boxes, resnet)
         min_score = float(resnet.extra.get("min_score", 0.5))
         classes = {str(i): lab for i, lab in enumerate([*labels, UNKNOWN])}
         for f, p in zip(feats, probs):
@@ -293,7 +330,7 @@ def run(inputs: dict[str, Any], params: dict[str, Any], ctx: SkillContext) -> di
             },
         })
     model = {"markers": "marker-rules (interim)", "morphology": "morphology-rules (interim)",
-             "resnet": "resnet18-bloodmnist (OpenVINO)"}[mode]
+             "resnet": f"resnet18-bloodmnist ({engine_name})"}[mode]
     ctx.log("classified", count=len(items), mode=mode, markers=list(found))
     return {
         "classified": ClassifiedInstances(

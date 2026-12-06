@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1120" viewBox="0 0 1800 1120" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1250" viewBox="0 0 1800 1250" font-family="Segoe UI, Helvetica, Arial, sans-serif">
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2b3a55"/></marker>
     <marker id="ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1e6fd9"/></marker>
@@ -21,8 +21,8 @@
     </style>
   </defs>
 
-  <rect width="1800" height="1120" fill="#ffffff"/>
-  <text x="20" y="40" class="h1">Microscopy Agent — High-Level Architecture</text>
+  <rect width="1800" height="1250" fill="#ffffff"/>
+  <text x="20" y="40" class="h1">Microscopy Planner Agent — High-Level Architecture</text>
   <text x="20" y="66" class="sub">HLS AI Suite sample app · natural-language request + image → planned, validated, human-approved pipeline · all AI on-device (OpenVINO + OVMS)</text>
 
   <!-- Legend -->
@@ -47,7 +47,7 @@
 
   <rect x="20" y="490" width="235" height="110" rx="12" fill="#fff" stroke="#8a94a6" stroke-dasharray="6 4"/>
   <text x="34" y="516" class="t2">Other clients</text>
-  <text x="34" y="537" class="s">eval/run_e2e.py (47 cases)</text>
+  <text x="34" y="537" class="s">eval/run_e2e.py (53 cases)</text>
   <text x="34" y="556" class="s">benchmark/, planner + guard eval</text>
   <text x="34" y="575" class="s">same REST API (/api)</text>
 
@@ -58,7 +58,7 @@
   <text x="34" y="715" class="s">Geti IR → path in models.yaml</text>
 
   <!-- Edge device boundary -->
-  <rect x="280" y="95" width="1500" height="960" rx="16" fill="#f6f8fb" stroke="#9aa7b8" stroke-width="1.5"/>
+  <rect x="280" y="95" width="1500" height="1090" rx="16" fill="#f6f8fb" stroke="#9aa7b8" stroke-width="1.5"/>
   <text x="296" y="118" class="t2" fill="#44546a">Edge device · Intel® Core™ Ultra 7 165HL (CPU + Arc iGPU) · Ubuntu 24.04 · bare metal or Docker Compose (deploy/)</text>
 
   <!-- FastAPI -->
@@ -203,7 +203,8 @@
   <text x="1406" y="597" class="xs">Geti IR slot (RF-DETR, SAM, Mask R-CNN, ResNet)</text>
   <text x="1406" y="614" class="xs">→ interim model (labelled in every result)</text>
   <text x="1406" y="631" class="xs">→ classical OpenCV / scikit-image</text>
-  <text x="1396" y="658" class="xs" font-style="italic">New skill = new folder, no code change</text>
+  <text x="1406" y="648" class="xs">engine per step: in-process (default) | DL Streamer</text>
+  <text x="1396" y="668" class="xs" font-style="italic">New skill = new folder, no code change</text>
 
   <!-- arrows main -->
   <path d="M255 330 H298" class="ln" marker-end="url(#a)"/>
@@ -247,10 +248,10 @@
 
   <!-- OpenVINO runtime -->
   <rect x="1115" y="720" width="335" height="180" rx="12" fill="#fff6d6" stroke="#e0a800" stroke-width="1.8"/>
-  <text x="1131" y="746" class="t">OpenVINO 2026.4 in-process</text>
-  <text x="1131" y="770" class="s">RF-DETR IR · cell detection</text>
+  <text x="1131" y="746" class="t">OpenVINO 2026.4 · default engine</text>
+  <text x="1131" y="770" class="s">RF-DETR · micro-sam · ResNet-18 IRs</text>
   <text x="1131" y="790" class="s">StarDist 2D versatile_fluo IR</text>
-  <text x="1131" y="810" class="s">Geti IR slots (models.yaml)</text>
+  <text x="1131" y="810" class="s">Geti IR slots (when delivered)</text>
   <text x="1131" y="830" class="s">OpenCV · scikit-image · NumPy</text>
   <text x="1131" y="856" class="xs">pydicom · tifffile · zarr readers</text>
   <text x="1131" y="876" class="xs">device: AUTO (CPU / iGPU)</text>
@@ -270,21 +271,33 @@
   <rect x="1491" y="920" width="258" height="60" rx="10" fill="#fff" stroke="#8e24aa" stroke-dasharray="5 4"/>
   <text x="1503" y="942" class="t2">NPU</text>
   <text x="1503" y="960" class="xs">available, not used yet</text>
-  <text x="1491" y="1006" class="xs">Tested: Core Ultra 7 165HL</text>
-  <text x="1491" y="1024" class="xs">CPU + Arc iGPU, Ubuntu 24.04</text>
+  <text x="1491" y="1006" class="xs">Target: Xeon 698x (CPU) · dev: MTL</text>
+  <text x="1491" y="1024" class="xs">Arc driver validated on this box</text>
   <path d="M1095 810 H1113" class="sto" marker-end="url(#ag)"/>
   <path d="M1450 875 H1489" class="sto" marker-end="url(#ag)"/>
 
+  <!-- DL Streamer engine (opt-in) -->
+  <rect x="590" y="925" width="860" height="115" rx="12" fill="#e3f2fd" stroke="#1e6fd9" stroke-width="1.8"/>
+  <text x="606" y="951" class="t">DL Streamer / GStreamer engine (opt-in) · gst_engine.py</text>
+  <rect x="1330" y="935" width="104" height="18" rx="9" fill="#1e6fd9"/><text x="1340" y="948" class="badge">MICRO_ENGINE</text>
+  <text x="606" y="973" class="s">same IR models run as pipelines: gvadetect (RF-DETR) · gvainference (SAM encoder) · gvaclassify (ResNet)</text>
+  <text x="606" y="993" class="s">local DL Streamer image in a persistent container (or native); IR tagged with model_info, colour order set</text>
+  <text x="606" y="1013" class="s">pre/post-processing, planner, validator, guardrails and audit are unchanged; unavailable → in-process</text>
+  <text x="606" y="1031" class="xs">every step records its generated pipeline string (engine_trace → SSE step event → UI badge)</text>
+  <path d="M1280 900 V923" class="ln" marker-end="url(#a)"/>
+  <text x="1288" y="916" class="lbl">same IR, flag-selected</text>
+  <path d="M1450 982 H1473" class="sto" marker-end="url(#ag)"/>
+
   <!-- Metrics -->
-  <rect x="590" y="925" width="860" height="105" rx="12" fill="#fdecec" stroke="#c62828" stroke-width="1.5" stroke-dasharray="6 4"/>
-  <text x="606" y="951" class="t">Metrics · metrics.py</text>
-  <text x="606" y="973" class="s">SystemCollector (1 s ring buffer: CPU, GPU, memory, power) + AppMetrics derived from the audit stream</text>
-  <text x="606" y="993" class="s">optional intel/hl-ai-metrics-collector (profile "metrics", privileged): qmassa GPU · PCM power · NPU</text>
-  <text x="606" y="1013" class="s">same JSON contract as the other HLS use cases → UI panels: Configuration · Pipeline Performance · Resource Utilization</text>
-  <path d="M1450 977 H1473" class="met" marker-end="url(#ar)"/>
-  <path d="M565 945 H588" class="met" marker-end="url(#ar)"/>
+  <rect x="590" y="1055" width="860" height="105" rx="12" fill="#fdecec" stroke="#c62828" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="606" y="1081" class="t">Metrics · metrics.py</text>
+  <text x="606" y="1103" class="s">SystemCollector (1 s ring buffer: CPU, GPU, memory, power) + AppMetrics derived from the audit stream</text>
+  <text x="606" y="1123" class="s">optional intel/hl-ai-metrics-collector (profile "metrics", privileged): qmassa GPU · PCM power · NPU</text>
+  <text x="606" y="1143" class="s">same JSON contract as the other HLS use cases → UI panels: Configuration · Pipeline Performance · Resource Utilization</text>
+  <path d="M1450 1107 H1620 V1042" class="met" marker-end="url(#ar)"/>
+  <path d="M432 962 V1107 H588" class="met" marker-end="url(#ar)"/>
 
   <!-- footer -->
-  <rect x="20" y="1068" width="1760" height="40" rx="10" fill="#0b2d5b"/>
-  <text x="900" y="1094" text-anchor="middle" font-size="15" fill="#fff" font-weight="600">Flow: upload (L0) → guardrails L1–L3 → intent → plan + validate → HITL channels / approval → run skills on CPU + iGPU → narrative with exact numbers + downloads → audit</text>
+  <rect x="20" y="1198" width="1760" height="40" rx="10" fill="#0b2d5b"/>
+  <text x="900" y="1224" text-anchor="middle" font-size="15" fill="#fff" font-weight="600">Flow: upload (L0) → guardrails L1–L3 → intent → plan + validate → HITL channels / approval → run skills on CPU + iGPU → narrative with exact numbers + downloads → audit</text>
 </svg>

@@ -50,3 +50,4 @@
 {"id": "V01", "image": "calcium.mp4", "text": "analyse the calcium activity in this video", "expect": {"skills": ["calcium-traces"], "skills_not": ["cell-detection"], "f1": 0.85, "active_acc": 0.9, "event_f1": 0.8, "message_re": "active"}}
 {"id": "V02", "image": "calcium.mp4", "text": "find the firing cells using stardist", "expect": {"skills": ["calcium-traces"], "f1": 0.85, "active_acc": 0.85, "event_f1": 0.8}}
 {"id": "V03", "image": "calcium.mp4", "text": "count the cells", "expect": {"skills": ["calcium-traces"], "skills_not": ["cell-detection", "results-report"], "f1": 0.85}}
+{"id": "SM1", "image": "nuclei.png", "text": "segment the nuclei with SAM", "expect": {"skills": ["cell-detection", "cell-segmentation"], "count_tol": 0.1, "f1": 0.9, "area_err": 0.25}}

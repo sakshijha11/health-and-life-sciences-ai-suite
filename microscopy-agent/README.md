@@ -58,6 +58,33 @@ Open http://127.0.0.1:8090. Upload an image, then type for example:
 CLI (same runner): `PYTHONPATH=src python -m microscopy_agent.cli --image path/to/img.ome.tif --channels 3 "count nuclei"`
 (`--approve` requires approval and auto-grants it; `--json` prints events).
 
+### Two execution engines (same agent, same plans)
+
+The planner, executor, guardrails, approval and audit are identical; only *how a model step runs* changes.
+
+```bash
+# 1) default: models run in-process with OpenVINO
+PYTHONPATH=src python -m microscopy_agent.server --port 8090
+
+# 2) DL Streamer / GStreamer: model steps run as GStreamer pipelines (needs the DL Streamer image locally,
+#    or a native install; otherwise each step falls back to (1) and says so in the run log)
+MICRO_ENGINE=gstreamer PYTHONPATH=src python -m microscopy_agent.server --port 8090
+```
+
+The flag applies to model backends only: `cell-detection` (RF-DETR via `gvadetect`), `cell-segmentation` with
+`microsam` (encoder via `gvainference`) and `cell-classification` with `resnet` (`gvaclassify`). Classical steps
+(Otsu, StarDist, measurements) are unchanged. One step can also be pinned with `"backend": "gstreamer"` in the plan.
+`GET /api/health` shows `engine.engine` and whether DL Streamer is usable. In the UI a step that ran on DL Streamer
+shows a badge and the generated pipeline string on hover; the same is in the step's `engine_trace`.
+
+| Env | Default | Meaning |
+|---|---|---|
+| `MICRO_ENGINE` | `inprocess` | `gstreamer` selects the DL Streamer engine |
+| `MICRO_DLSTREAMER_IMAGE` | `intel/dlstreamer-pipeline-server:2026.3.0-ubuntu24-rc2` | local image used when there is no native DL Streamer (never pulled automatically) |
+| `MICRO_GST_PERSIST` | `1` | reuse one long-lived container (`0` = `docker run` per pipeline) |
+| `MICRO_GST_TIMEOUT_S` | `300` | per-pipeline timeout |
+| `MICRO_GST_DEVICE` | model entry device (`CPU`) | run detection and classification on e.g. `GPU` (iGPU, FP16: 40 tiles 2.1 s vs 6.2 s on CPU; box positions can differ slightly from CPU). The SAM encoder ignores it and stays on CPU (FP16 changes the masks) |
+
 ## 3. OpenVINO Model Server (LLM)
 
 ```bash
@@ -141,9 +168,9 @@ exported `.xml/.bin`, set its `path` (or the env override) and restart. Skills w
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest tests -q                                   # 172 tests, ~20 s, rules mode, offline
+python -m pytest tests -q                                   # 185 tests, ~1 min, rules mode, offline
 PYTHONPATH=src python -u eval/run_eval.py                   # planner (30) + guardrails (50); add MICRO_LLM_BASE_URL for LLM mode
-PYTHONPATH=src python eval/run_e2e.py                       # 52 end-to-end cases scored against ground truth (rules mode)
+PYTHONPATH=src python eval/run_e2e.py                       # 53 end-to-end cases scored against ground truth (rules mode)
 NO_PROXY=127.0.0.1,localhost MICRO_LLM_BASE_URL=http://127.0.0.1:8000/v3 \
   PYTHONPATH=src python eval/run_e2e.py --only W02,C01,SD1  # same cases through Qwen3-8B / VLM / guard on OVMS
 PYTHONPATH=src python -u benchmark/run_benchmark.py --repeat 3   # CSV + system JSON in benchmark/results/

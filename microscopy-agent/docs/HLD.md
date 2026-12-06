@@ -15,7 +15,7 @@ returns counts, masks, per-cell tables and an overlay with a full audit trail.
 | Extensible skills (96796-96804, 96809) | One folder per skill with `SKILL.md` (ADK Skills format) + typed ports; the planner discovers skills at start-up |
 | Manual workflows (96806) | Save / run / delete named workflows, stored as ADK skill folders (`SKILL.md` + `references/plan.json`), or post a plan to `/api/workflows` |
 | Input guardrails (96807) | Layers L0 (files) to L4 (image), deterministic first, LLM second, fail-closed |
-| Local execution (96808) | OpenVINO IR models in-process; LLM served by OVMS on the same host; no cloud calls |
+| Local execution (96808) | OpenVINO IR models in-process by default, or as DL Streamer / GStreamer pipelines when `MICRO_ENGINE=gstreamer` (section 6.2); LLM served by OVMS on the same host; no cloud calls |
 | Composition (96811) | Typed ports `ImageRef -> ImageStack -> TileSet -> Detections -> Instances -> ...` |
 | Retry / fallback (96812) | Per-step retry, backend fallback (`auto`), skill fallbacks (e.g. StarDist -> cell-segmentation), LLM re-plan with validator errors; "are the results acceptable?" review after the run re-plans with the user's feedback |
 | Web UI (96813) | FastAPI + SSE, React UI with DAG view, HITL prompts, results, audit, skills |
@@ -38,6 +38,8 @@ flowchart LR
   adk --> skills[Skill registry<br/>skills/*/SKILL.md]
   skills --> ov[OpenVINO Runtime<br/>models.yaml: Geti IR slots +<br/>open stand-ins micro-sam, ResNet-18,<br/>StarDist, RF-DETR]
   adk --> store[(var/: uploads, runs,<br/>audit JSONL, sessions.db,<br/>workflow memory)]
+  skills -.->|opt-in: MICRO_ENGINE=gstreamer| gst[DL Streamer engine<br/>gst_engine.py: same IR as<br/>gvadetect / gvainference / gvaclassify]
+  gst -.->|unavailable: in-process| ov
   geti[[Intel Geti]] -.exports IR + metadata.-> ov
 ```
 
@@ -183,6 +185,53 @@ flowchart LR
 The open stand-ins are never selected by `auto` (they are domain-specific); the user selects
 them by naming them. Every result names the model that ran (`model` field, narrative).
 
+### 6.2 Execution engines: in-process (default) and DL Streamer (opt-in)
+
+The engine is a property of one skill call, not of the agent. Planner, validator, guardrails,
+HITL, executor, memory and audit are identical for both engines; only how the model is run
+inside `cell-detection`, `cell-segmentation` (SAM encoder) and `cell-classification` differs.
+
+| | In-process (default) | DL Streamer (opt-in) |
+|---|---|---|
+| Selected by | nothing | `MICRO_ENGINE=gstreamer`, or `backend: gstreamer` on one node |
+| Model run as | OpenVINO `compile_model` in the skill | `gst-launch-1.0` pipeline in `gst_engine.py` |
+| Detection | RF-DETR IR + NumPy post-processing | `gvadetect` (converter read from the IR) |
+| Segmentation | micro-sam encoder + decoder IR | encoder via `gvainference` (static-shape copy); decoder, masks and RLE unchanged |
+| Classification | ResNet IR on cropped boxes | `gvaattachroi` + `gvaclassify`; softmax and `unknown` cut-off unchanged |
+| Runtime | host Python | native DL Streamer if installed, else the local `intel/dlstreamer-pipeline-server` image in one persistent, network-less container |
+| Not supported | - | StarDist (33 values per pixel, no converter): stays in-process |
+
+```mermaid
+flowchart LR
+  S[skill call] --> Q{engine?}
+  Q -- default --> P[in-process OpenVINO]
+  Q -- gstreamer --> G[gst_engine: tag IR, write tiles,<br/>gst-launch, parse JSON]
+  G -- GstUnavailable --> P
+  G --> R[same typed result + engine_trace]
+  P --> R
+```
+
+Findings that shaped the integration (all measured, local only):
+
+* DL Streamer takes the converter, labels, scaling and **channel order** from the IR's
+  `rt_info/model_info`. Without `color_space=RGB` it feeds BGR and the output is silently wrong,
+  so `gst_engine.tag_model()` writes it on a copy of the IR (the source IR is not modified).
+* DL Streamer needs a static input shape; the micro-sam encoder IR is dynamic, so a pinned copy
+  (1x3x1024x1024) is used.
+* DL Streamer resizes without anti-aliasing. Classifier probabilities stay close (153 of 154
+  labels identical on the test set), but a score near the 0.5 `unknown` cut-off can flip.
+* Parity: detection IoU >= 0.995, SAM embedding difference <= 1e-6, mask areas within 2 %.
+* Cost: ~1.1 s of every launch is model loading. One tile takes 1.2 s vs 0.16 s in-process
+  (persistent container); 40 tiles take 7.1 s vs 6.8 s, so there is no CPU speed-up, only
+  one engine for the model code. The container is therefore kept alive between calls.
+* The COCO RF-DETR is not cell-trained, so parity says nothing about cell accuracy; this waits
+  for the Geti models.
+
+Observability: each step records the generated pipeline string(s), frame count and time
+(`engine_trace`, with paths masked); the UI shows an engine badge on the DAG node and
+`/api/health` reports the active engine. If DL Streamer is missing or fails, the skill raises
+`SkillUnavailable` and the executor falls back to the in-process path, so a run still completes.
+
 ## 7. Guardrails (ITEP-96807)
 
 | Layer | Where | Checks | On failure |
@@ -226,6 +275,10 @@ All side effects run in child nodes, so they are not repeated when the workflow 
 app container (FastAPI serving the built UI). Bare-metal: Python 3.12 venv + `ui/dist`.
 The optional profile `metrics` adds the HLS `intel/hl-ai-metrics-collector` container
 (section 10.1). See [README](../README.md).
+
+The DL Streamer engine (section 6.2) is tried on bare metal: it launches its own local
+container through Docker. The Compose file does not wire it yet, so the Compose deployment
+runs the default in-process engine.
 
 ### 10.1 Metrics and UI (aligned with the HLS AI Suite)
 

@@ -24,6 +24,10 @@ Final model step of the HCI DAG ("Geti ResNet classification").
   **Peripheral blood smears only**: there is no mature red-cell class and other labs' stains
   shift predictions, so use it when the user asks for ResNet or blood / white-cell typing.
   Research use, not a diagnostic device.
+- `gstreamer`: the configured classifier model (`geti_resnet`, else `resnet`) executed by a DL Streamer
+  `gvaattachroi ! gvaclassify` pipeline. The skill still builds the square crops and applies softmax,
+  `unknown` and `top3`. Also enabled for `resnet` globally by `MICRO_ENGINE=gstreamer`; falls back to the
+  in-process path when DL Streamer is unavailable.
 - `markers`: per-cell mean raw intensity of each known marker channel; a cell is positive when it is
   above the marker's threshold (Otsu on log intensities over all cells, or `thresholds` override).
   A marker whose positive/negative medians differ by less than `min_ratio` is reported as

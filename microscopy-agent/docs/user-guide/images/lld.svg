@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1410" viewBox="0 0 1800 1410" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1650" viewBox="0 0 1800 1650" font-family="Segoe UI, Helvetica, Arial, sans-serif">
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2b3a55"/></marker>
     <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c62828"/></marker>
@@ -18,9 +18,9 @@
       .loop{stroke:#c62828;stroke-width:1.8;fill:none;stroke-dasharray:6 4}
     </style>
   </defs>
-  <rect width="1800" height="1410" fill="#fff"/>
-  <text x="20" y="40" class="h1">Microscopy Agent — Low-Level Design (one request at code level)</text>
-  <text x="20" y="66" class="sub">Worked example: multiplex.ome.tif (6 ch, uint16) · "classify and measure the cells" · LLM mode · timings from one measured run</text>
+  <rect width="1800" height="1650" fill="#fff"/>
+  <text x="20" y="40" class="h1">Microscopy Planner Agent — Low-Level Design (one request at code level)</text>
+  <text x="20" y="66" class="sub">Worked example: multiplex.ome.tif (6 ch, uint16) · "classify and measure the cells" · LLM mode · timings from audit session 8b14ceb7</text>
 
   <!-- ============ S1 Upload ============ -->
   <rect x="20" y="95" width="1760" height="120" rx="12" fill="#f7faff" stroke="#b9d3f7"/>
@@ -114,7 +114,7 @@
   <!-- ============ S6 Execute ============ -->
   <rect x="20" y="825" width="1760" height="240" rx="12" fill="#fffdf4" stroke="#efd88a"/>
   <rect x="20" y="825" width="175" height="240" rx="12" fill="#c79100"/>
-  <text x="34" y="865" class="st">⑥ Execute</text><text x="34" y="887" class="st2">executor.py · skills/</text><text x="34" y="905" class="st2">one run</text><text x="34" y="923" class="st2">pipeline 3.86 s</text>
+  <text x="34" y="865" class="st">⑥ Execute</text><text x="34" y="887" class="st2">executor.py · skills/</text><text x="34" y="905" class="st2">run 0085b00fc35d</text><text x="34" y="923" class="st2">pipeline 3.86 s</text>
   <text x="34" y="980" class="st2">typed port chain</text><text x="34" y="996" class="st2">(only summary() goes</text><text x="34" y="1012" class="st2">into events; arrays</text><text x="34" y="1028" class="st2">stay in the store)</text>
   <g fill="#fff8e1" stroke="#e0a800">
     <rect x="210" y="840" width="240" height="90" rx="10"/><rect x="472" y="840" width="240" height="90" rx="10"/><rect x="734" y="840" width="240" height="90" rx="10"/>
@@ -125,7 +125,7 @@
   <text x="746" y="864" class="t">step node × N</text><text x="746" y="884" class="m">asyncio.gather(level)</text><text x="746" y="900" class="m">to_thread(execute_step)</text>
   <text x="1008" y="864" class="t">Candidates</text><text x="1008" y="884" class="s">planned params → backend auto</text><text x="1008" y="900" class="s">→ contract fallback skill</text>
   <text x="1270" y="864" class="t">Run + checks</text><text x="1270" y="884" class="m">run(inputs, params, ctx)</text><text x="1270" y="900" class="s">1 retry on SkillError, outputs</text><text x="1270" y="916" class="s">mapped by type, tile cap</text>
-  <text x="1532" y="864" class="t">Record</text><text x="1532" y="884" class="m">artifacts["node.port"]</text><text x="1532" y="900" class="s">duration, CPU %, notes</text><text x="1532" y="916" class="s">→ SSE step + audit step</text>
+  <text x="1532" y="864" class="t">Record</text><text x="1532" y="884" class="m">artifacts["node.port"]</text><text x="1532" y="900" class="s">duration, CPU %, notes</text><text x="1532" y="916" class="m">engine_trace → SSE step</text>
   <g class="ln"><path d="M450 885 H470" marker-end="url(#a)"/><path d="M712 885 H732" marker-end="url(#a)"/><path d="M974 885 H994" marker-end="url(#a)"/><path d="M1236 885 H1256" marker-end="url(#a)"/><path d="M1498 885 H1518" marker-end="url(#a)"/></g>
   <!-- port chips -->
   <g fill="#ffe9a8" stroke="#c79100">
@@ -166,6 +166,29 @@
 
   <!-- stage connectors -->
   <g class="ln"><path d="M107 215 V223" marker-end="url(#a)"/><path d="M107 345 V353" marker-end="url(#a)"/><path d="M107 475 V483" marker-end="url(#a)"/><path d="M107 685 V693" marker-end="url(#a)"/><path d="M107 815 V823" marker-end="url(#a)"/><path d="M107 1065 V1073" marker-end="url(#a)"/></g>
+
+
+  <!-- ============ S6b Engine switch (opt-in) ============ -->
+  <rect x="20" y="1410" width="1760" height="225" rx="12" fill="#f3f9ff" stroke="#9cc4f2"/>
+  <rect x="20" y="1410" width="175" height="225" rx="12" fill="#1e6fd9"/>
+  <text x="34" y="1450" class="st">⑥b Engine switch</text><text x="34" y="1472" class="st2">gst_engine.py (opt-in)</text><text x="34" y="1490" class="st2">inside one skill call</text>
+  <text x="34" y="1530" class="st2">default flow is</text><text x="34" y="1546" class="st2">unchanged: models</text><text x="34" y="1562" class="st2">run in-process</text>
+  <g fill="#e3effd" stroke="#1e6fd9">
+    <rect x="210" y="1425" width="240" height="95" rx="10"/><rect x="472" y="1425" width="240" height="95" rx="10"/><rect x="734" y="1425" width="240" height="95" rx="10"/>
+    <rect x="996" y="1425" width="240" height="95" rx="10"/><rect x="1258" y="1425" width="240" height="95" rx="10"/><rect x="1520" y="1425" width="240" height="95" rx="10"/>
+  </g>
+  <text x="222" y="1449" class="t">Select engine</text><text x="222" y="1469" class="m">MICRO_ENGINE=gstreamer</text><text x="222" y="1485" class="m">or backend: "gstreamer"</text><text x="222" y="1501" class="s">detect · segment(SAM) · classify</text>
+  <text x="484" y="1449" class="t">Runtime</text><text x="484" y="1469" class="s">native gst-launch, else the local</text><text x="484" y="1485" class="s">DL Streamer image, one long-lived</text><text x="484" y="1501" class="s">container (docker exec, no net)</text>
+  <text x="746" y="1449" class="t">tag_model()</text><text x="746" y="1469" class="s">IR copy + model_info: converter,</text><text x="746" y="1485" class="s">labels, color_space=RGB; static</text><text x="746" y="1501" class="s">shape for the SAM encoder</text>
+  <text x="1008" y="1449" class="t">_run(pipeline)</text><text x="1008" y="1469" class="s">tiles written as PNG, file sources;</text><text x="1008" y="1485" class="s">gst-launch-1.0 → JSON result,</text><text x="1008" y="1501" class="s">parsed back to the skill's types</text>
+  <text x="1270" y="1449" class="t">Skill post-processing</text><text x="1270" y="1469" class="s">unchanged: NMS, softmax + unknown</text><text x="1270" y="1485" class="s">cut-off, SAM box decoder, masks,</text><text x="1270" y="1501" class="s">RLE (same code for both engines)</text>
+  <text x="1532" y="1449" class="t">Trace + fallback</text><text x="1532" y="1469" class="m">ctx.log("gstreamer", traces)</text><text x="1532" y="1485" class="s">→ StepRecord.engine_trace → UI;</text><text x="1532" y="1501" class="s">GstUnavailable → SkillUnavailable</text>
+  <g class="ln"><path d="M450 1472 H470" marker-end="url(#a)"/><path d="M712 1472 H732" marker-end="url(#a)"/><path d="M974 1472 H994" marker-end="url(#a)"/><path d="M1236 1472 H1256" marker-end="url(#a)"/><path d="M1498 1472 H1518" marker-end="url(#a)"/></g>
+  <text x="210" y="1545" class="s" font-weight="600">Generated pipelines (paths masked as &lt;scratch&gt; / &lt;model&gt; in the trace)</text>
+  <text x="210" y="1565" class="s" font-weight="700">detect</text><text x="285" y="1565" class="m">multifilesrc location=&lt;scratch&gt;/g0_%05d.png ! pngdec ! videoconvert ! gvadetect model=&lt;model&gt; device=CPU threshold=0.3 ! gvametaconvert format=json ! gvametapublish ! fakesink</text>
+  <text x="210" y="1583" class="s" font-weight="700">classify</text><text x="285" y="1583" class="m">filesrc location=&lt;scratch&gt;/frame.png ! pngdec ! videoconvert ! gvaattachroi file-path=rois.json ! gvaclassify model=&lt;model&gt; ! gvametaconvert add-tensor-data=true ! gvametapublish ! fakesink</text>
+  <text x="210" y="1601" class="s" font-weight="700">SAM</text><text x="285" y="1601" class="m">multifilesrc location=&lt;scratch&gt;/w0_%03d.png ! pngdec ! videoconvert ! gvainference model=&lt;model, 1x3x1024x1024&gt; ! gvametaconvert add-tensor-data=true ! gvametapublish ! fakesink</text>
+  <text x="210" y="1621" class="s">StarDist stays in-process (33 values per pixel, no converter). Measured: same boxes (IoU ≥ 0.995), SAM embedding identical (1e-6); ~1.1 s model load per launch, not faster on CPU.</text>
 
   <!-- ============ bottom reference ============ -->
   <rect x="20" y="1210" width="560" height="185" rx="12" fill="#fff8e1" stroke="#e0a800"/>

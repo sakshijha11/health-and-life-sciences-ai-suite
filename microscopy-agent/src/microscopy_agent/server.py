@@ -26,7 +26,7 @@ from google.genai import types
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from . import __version__, guardrails, llm, metrics, models, probe
+from . import __version__, gst_engine, guardrails, llm, metrics, models, probe
 from .app import APP_NAME, build_runner, registry
 from .config import APP_ROOT, SETTINGS
 from .plan import PipelinePlan
@@ -115,6 +115,7 @@ async def health() -> dict[str, Any]:
         "llm": {"base_url_set": SETTINGS.llm_enabled, "reachable": on, "planner": SETTINGS.planner_model,
                 "guard_served": on and llm.served(SETTINGS.guard_model), "vlm_served": on and llm.served(SETTINGS.vlm_model)},
         "skills": len(registry().skills),
+        "engine": await asyncio.to_thread(gst_engine.status),
     }
 
 

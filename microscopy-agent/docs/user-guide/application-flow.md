@@ -19,7 +19,7 @@ hide_directive-->
 | Agent runtime | Google ADK app | Workflow graph, LLM agents, plugins (guardrails, tool policy, audit and metrics, retry) |
 | Deterministic core | Validator, intent check, rules planner, executor | Checks every plan; runs the steps; the request completes even if the LLM is down |
 | Skills | 14 folders under `skills/` | `SKILL.md`, typed port contract and a Python script each |
-| Models | OVMS and OpenVINO™ Runtime | Qwen3-8B (intent, plan, narrative), Qwen2.5-VL-7B (vision check), Qwen3Guard-Gen-0.6B (safety); image models in-process |
+| Models | OVMS and OpenVINO™ Runtime | Qwen3-8B (intent, plan, narrative), Qwen2.5-VL-7B (vision check), Qwen3Guard-Gen-0.6B (safety); image models in-process by default, or as DL Streamer pipelines when `MICRO_ENGINE=gstreamer` |
 | Storage | `var/` | Uploads, runs, audit JSONL, sessions database, workflow memory |
 
 ## Two operating modes
@@ -30,6 +30,34 @@ hide_directive-->
 | Plan | goal skills and backward chaining | planner agent with read-only skill tools, up to 3 attempts with validator errors, then rules fallback |
 | Guardrails | file checks, text rules, keyword scope check | plus Qwen3Guard and an LLM scope judge |
 | Narrative | template | reporter agent; numbers only from the run summary |
+
+## Two execution engines
+
+The planner, validator, executor, guardrails, approval and audit are identical
+for both engines. Only *how one model step runs* differs, and the typed result
+that leaves the step is the same.
+
+| | Default: OpenVINO Python | Opt-in: DL Streamer / GStreamer |
+| --- | --- | --- |
+| Selected by | nothing | `MICRO_ENGINE=gstreamer`, or `"backend": "gstreamer"` on one step |
+| Detection (RF-DETR) | IR run in the skill, NumPy post-processing | `gvadetect` |
+| Segmentation (micro-sam) | encoder and decoder IR | encoder as `gvainference`; decoder, masks and RLE stay in Python |
+| Classification (ResNet) | IR on cropped boxes | `gvaattachroi` and `gvaclassify` |
+| StarDist, classical steps, readers, calcium, report | in Python | unchanged (StarDist has no DL Streamer converter) |
+| Device | CPU | CPU, or `MICRO_GST_DEVICE=GPU` for detection and classification |
+| Visible in the app | - | engine badge on the step, generated pipeline on hover (`engine_trace`), `GET /api/health` `engine` |
+| If unavailable | - | the step falls back to the default engine and the run log says so |
+
+```bash
+# default
+PYTHONPATH=src python -m microscopy_agent.server --port 8090
+# DL Streamer (needs the DL Streamer image locally, or a native install)
+MICRO_ENGINE=gstreamer PYTHONPATH=src python -m microscopy_agent.server --port 8090
+```
+
+Both engines pass the same end-to-end cases (53 of 53). See the README section
+"Two execution engines" for the environment variables and the HLD, section 6.2,
+for the findings and limits.
 
 ## Request flow
 

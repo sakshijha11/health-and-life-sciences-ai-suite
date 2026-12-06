@@ -22,6 +22,10 @@ Second model step of the HCI DAG (crop ROIs -> segment -> apply mask).
   logits (> 0) and each item gets `mask_score` (SAM predicted IoU). CPU cost is dominated by the
   encoder (~6 s per window on a 16-thread Xeon/Core; GPU via `MICRO_DEVICE`).
   Validation vs the published micro-sam test case: mask IoU 0.97 / 0.94.
+- `gstreamer`: `microsam` with the image encoder executed by a DL Streamer `gvainference` pipeline (opt-in;
+  `MICRO_ENGINE=gstreamer` does the same for `microsam`). The embedding is identical (max abs diff 1e-6); the box
+  decoder and mask post-processing stay in the agent. Falls back to the in-process encoder if DL Streamer is
+  unavailable (explicit `backend: gstreamer` raises `SkillUnavailable` instead, so the executor falls back).
 - `geti_sam` / `maskrcnn_swint`: production models via `models.yaml` (pending).
 - `otsu`: per-box Otsu foreground, largest component kept (interim).
 

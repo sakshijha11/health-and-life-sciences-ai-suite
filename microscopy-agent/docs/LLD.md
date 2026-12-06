@@ -13,7 +13,8 @@ LiteLLM -> OVMS), `skills/`, `ui/` (React 18 + Vite 6 + TypeScript).
 | `agents.py` | `intent_agent`, `planner_agent` (with `SkillToolset`), `reporter_agent`; template narrative |
 | `planner.py` | `rule_intent` (keywords + negation; `_SEG_BACKEND` / `_CLS_BACKEND` for "SAM", "resnet", "blood smear", "white blood cells"), `compose` (goal skills + backward chaining), `hci_dag_plan`, `parse_plan`, `planner_request` |
 | `validator.py` | `validate` (types, DAG, formats, limits, params schema), `repair` (insert readers/producers, rewire), `describe` (UI graph) |
-| `executor.py` | `RunState`, `new_run`, `levels` (topological layers), `execute_step` (retry, fallback, timings, CPU %) |
+| `executor.py` | `RunState`, `new_run`, `levels` (topological layers), `execute_step` (retry, fallback, timings, CPU %, `StepRecord.engine_trace`) |
+| `gst_engine.py` | Opt-in DL Streamer / GStreamer engine: `requested`, `status`, `runtime`, `tag_model`, `detect`, `classify`, `embed`; raises `GstUnavailable` (section 3.4) |
 | `registry.py` | Loads `skills/*/SKILL.md` + `references/contract.json`; ADK `Skill` objects; catalogue |
 | `ports.py` | Typed port payloads and the compatibility (subtype) rules |
 | `plan.py` | Pydantic `IntentSpec`, `PlanNode`, `PipelinePlan` |
@@ -91,7 +92,7 @@ classification features use raw 16-bit intensities (ITEP-96793).
  "tickets":["ITEP-96794"],"cost":2,
  "inputs":{"tiles":{"types":["TileSet"],"required":true}},
  "outputs":{"detections":"Detections"},
- "params":{"type":"object","additionalProperties":false,"properties":{"backend":{"enum":["auto","geti","rfdetr","classical"]}}},
+ "params":{"type":"object","additionalProperties":false,"properties":{"backend":{"enum":["auto","geti","rfdetr","classical","gstreamer"]}}},
  "fallbacks":[]}
 ```
 
@@ -148,7 +149,7 @@ and third attempts it receives the validator and intent errors verbatim, e.g.
   * the outputs of a fallback skill are mapped back onto the original port names by type;
   * the status is `ok`, `fallback`, `failed` or `skipped` (an upstream step failed);
   * every attempt adds a note.
-* Each step records `duration_s`, `cpu_percent` (process CPU time / wall time) and the executed skill.
+* Each step records `duration_s`, `cpu_percent` (process CPU time / wall time), the executed skill and `engine_trace` (the pipelines a DL Streamer step ran; empty for in-process steps). The SSE `step` event and the UI carry it.
 * Artifacts live in memory in `RunState.artifacts["node.port"]`, which is held in a bounded `RunStore` (16 runs) only while the run executes. Files go to `var/runs/<run_id>/<node>/`.
 
 ### 3.3 Open-model adapters
@@ -165,6 +166,34 @@ a SAM plan is never recalled for a plain request.
 
 A Geti IR uses the `kind: geti` path of the same skills, with labels and normalisation taken
 from its own `model_info`.
+
+### 3.4 DL Streamer engine (`gst_engine.py`, opt-in)
+
+Selected with `MICRO_ENGINE=gstreamer` or `backend: "gstreamer"` on a node of `cell-detection`,
+`cell-segmentation` or `cell-classification`. The default path is unchanged. The skill calls
+`gst_engine.detect / classify / embed`, then runs its own post-processing on the parsed result.
+
+| Function | Pipeline (paths masked as `<scratch>` / `<model>` in the trace) | Returns |
+|---|---|---|
+| `detect(tiles, model_xml, model_type, threshold)` | `multifilesrc ! pngdec ! videoconvert ! gvadetect model=<model> ! gvametaconvert ! gvametapublish ! fakesink` | boxes, scores, labels per tile |
+| `classify(rgb, boxes, model_xml, crop_scale)` | `filesrc ! pngdec ! videoconvert ! gvaattachroi ! gvaclassify model=<model> ! gvametaconvert add-tensor-data=true ...` | per-box logits (softmax and the `unknown` cut-off stay in the skill) |
+| `embed(images, model_xml)` | `multifilesrc ! pngdec ! videoconvert ! gvainference model=<model> ! gvametaconvert add-tensor-data=true ...` (batches of 4 windows) | SAM image embeddings (decoder stays in-process) |
+
+* `tag_model(xml, model_type, input_shape)` copies the IR into `var/gst_models` and writes
+  `model_info`: converter, labels, normalisation and `color_space=RGB` (without it DL Streamer
+  feeds BGR). The SAM encoder copy is reshaped to a static 1x3x1024x1024.
+* `runtime()` prefers a native `gst-launch-1.0` with the DL Streamer plugins; otherwise it uses
+  the local image (`MICRO_DLSTREAMER_IMAGE`, never pulled automatically) in one persistent
+  container (`micro-gst-<hash>`, `docker exec`, no network, only `var/gst_runs` rw and
+  `var/gst_models` ro mounted). Missing runtime, image or plugin raises `GstUnavailable`,
+  which the skill turns into `SkillUnavailable`; the executor then runs the in-process path.
+* Frames go through PNG files (`appsrc` was unreliable); `ie-config=CACHE_DIR` is not supported,
+  so every launch loads the model (~1.1 s).
+* The meta returned to the executor is `{engine, model, traces:[{pipeline, frames, regions?, ms}]}`;
+  the skill adds it with `ctx.log`, and `execute_step` stores it as `StepRecord.engine_trace`.
+* Not covered: StarDist (33 channels per pixel, no DL Streamer converter) stays in-process.
+* Known difference: DL Streamer resizes without anti-aliasing, so classifier scores can differ
+  slightly (153 of 154 labels identical) and a score near 0.5 can flip to or from `unknown`.
 
 ## 4. Guardrail implementation
 
@@ -191,7 +220,7 @@ flowchart LR
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/health` | version, mode (`rules`/`llm`), served models, skill count |
+| GET | `/api/health` | version, mode (`rules`/`llm`), served models, skill count, `engine` (active execution engine and DL Streamer availability) |
 | GET | `/api/skills` / `/api/models` | catalogue (incl. planned) / model registry status |
 | POST/GET/PATCH | `/api/sessions[/{sid}]` | create, read (image, pending HITL), toggle approval / result review (PATCH sends only the changed flag) |
 | POST | `/api/sessions/{sid}/upload` | multipart, L0 guardrails, probe -> image info |
@@ -244,6 +273,11 @@ One JSONL file per session in `var/audit/<session>.jsonl`. Every record has
 | `MICRO_DOMAIN_MIN_CONF` | 0.6 | L3 confidence threshold |
 | `MICRO_VAR_DIR`, `MICRO_SKILLS_DIR` | `var/`, `skills/` | storage, skill root |
 | `MICRO_MODEL_<SECTION>_<NAME>` | - | override a `models.yaml` IR path |
+| `MICRO_ENGINE` | `inprocess` | `gstreamer` runs detection, SAM encoder and classification as DL Streamer pipelines (per node: `backend: "gstreamer"`) |
+| `MICRO_DLSTREAMER_IMAGE` | `intel/dlstreamer-pipeline-server:2026.3.0-ubuntu24-rc2` | local image used when no native DL Streamer exists (never pulled automatically) |
+| `MICRO_GST_PERSIST` | 1 | keep one container alive between launches (0 = one `docker run` per call) |
+| `MICRO_GST_TIMEOUT_S` | 300 | per-launch timeout |
+| `MICRO_GST_DEVICE` | model entry device (CPU) | device for DL Streamer detection / classification (`GPU`: 40 tiles 2.1 s vs 6.2 s on CPU; FP16, boxes can shift slightly). SAM encoder stays on CPU |
 | `MICRO_METRICS_URL` | empty (built-in sampler) | HLS metrics-collector base URL, e.g. `http://127.0.0.1:9000`; proxied without the HTTP proxy, 2 s timeout, built-in fallback |
 | `MICRO_METRICS_INTERVAL_S` | 1.0 | built-in sample interval (ring buffer of 600 samples) |
 
@@ -272,7 +306,7 @@ One JSONL file per session in `var/audit/<session>.jsonl`. Every record has
 * `App.tsx`: shell (header, top panel with New session / approval switch / mode badge / Guide, left panel, tabs chat/audit/skills/metrics, collapsible right panel, footer), session, upload and an event reducer.
 * `Metrics.tsx`: `useMetrics` poller (2 s, paused when hidden), `ConfigurationAccordion`, `PerformanceAccordion`, `ResourceAccordion` (Chart.js lines in the HLS colours).
 * `Accordion.tsx`, `Guide.tsx`: HLS-style accordion and the workflow guide modal.
-* `Dag.tsx`: layered DAG coloured by step status.
+* `Dag.tsx`: layered DAG coloured by step status; a badge on steps that ran on DL Streamer, with the generated pipeline in the tooltip (`engine_trace`).
 * `Prompts.tsx`: channel mapping, approval and result-review (accept / re-plan with feedback) prompts.
 * `Results.tsx`: KPIs, overlay, CSV preview, downloads.
 * `Audit.tsx`: the audit trail.
@@ -282,8 +316,8 @@ proxies `/api` to port 8090.
 
 ## 9. Testing
 
-* `tests/`: pytest, 172 tests, about 20 s, rules mode, no network. Model correctness tests: micro-sam masks synthetic discs (area within 15 %), ResNet on 160 BloodMNIST test cells (accuracy > 0.9); both skip when the IRs are absent. Covers guardrails, the planner/validator, the workflow (HITL, no duplicate side effects), the API (SSE, HITL resume, artifact access control), metrics (HLS shape, app KPIs, collector proxy + fallback against a fake collector), DICOM, StarDist, calcium and the Geti dataset export.
-* `eval/run_e2e.py`: 52 ground-truth cases on synthetic images (count, F1, area error, phenotype/state accuracy, calcium ROI/event F1, metadata); rules 52/52 (2026-12-03); LLM 47/47 on the earlier 47-case set.
+* `tests/`: pytest, 185 tests, about 20 s, rules mode, no network. Model correctness tests: micro-sam masks synthetic discs (area within 15 %), ResNet on 160 BloodMNIST test cells (accuracy > 0.9); both skip when the IRs are absent. `tests/test_gstreamer.py` covers the engine flag, tagging, trace and fallback, and skips the live pipelines when the runtime or the model IR is not available. Covers guardrails, the planner/validator, the workflow (HITL, no duplicate side effects), the API (SSE, HITL resume, artifact access control), metrics (HLS shape, app KPIs, collector proxy + fallback against a fake collector), DICOM, StarDist, calcium and the Geti dataset export.
+* `eval/run_e2e.py`: 53 ground-truth cases on synthetic images (count, F1, area error, phenotype/state accuracy, calcium ROI/event F1, metadata); rules 53/53 with the default engine and 53/53 with `MICRO_ENGINE=gstreamer` (case `SM1` exercises the SAM encoder); LLM 47/47 on the earlier 47-case set.
 * The plan check `intent_errors` rejects plans that skip a requested capability and plans that use StarDist when the user did not ask for it.
 * `eval/run_eval.py`: 30 planner cases and 50 guardrail cases, in rules or LLM mode.
 * `benchmark/run_benchmark.py`: latency, CPU and memory per scenario.
